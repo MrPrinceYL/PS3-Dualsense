@@ -11,3 +11,7 @@ Thumbs.db
 ds45pad_boot*.txt
 sdk_doc_chm/
 recovery/*ORIGINAL*
+
+# Sony SDK, scetool, keys: never commit
+sdk/
+*.7z

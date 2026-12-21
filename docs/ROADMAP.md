@@ -66,6 +66,23 @@ nachrüsten. Dann gibt es nur einen Controller, und das System behandelt ihn
 selbst. Technik: Kernel-Code laden wie bei PS3-WiFi-Dongle (`rtdrv`, Symbole über
 Codemuster, Rückfallebene).
 
+### Live gemessen (2026-12-21, DualSense per Bluetooth)
+
+- Gamepad-Objekt des DualSense: Manager `**(TOC 0x34BB60)` = `0x4F2A00`, Slot 0
+  → Objekt (hier `0x660800`), Zustand `*(+0xB0)`, Roh-Report `*(+0xC0)`.
+- **Der Kernel-Zustand enthält die PS-Taste**: ✕ → Bits `0x00000002`,
+  PS → `0x00001000` (HID-Taste 13). Verloren geht sie erst danach, in der
+  Schicht, die den Zustand an VSH/Spiele weitergibt.
+- `libio` (VSH, ~`0x620000`) liest das 0x54-Byte-Format nicht direkt; die
+  Weitergabe läuft über eine Kernel-Schnittstelle. Befehls-Handler des
+  `HidGamepadMgr`: `FUN_E0254`, 13 Befehle über Sprungtabelle `0xE02B4`.
+- DS3 hat einen eigenen Treiber `ps3_game_pad` (um `0x288000`–`0x293000`).
+- Syscall-Tabelle 4.84 CEX: `0x363BE0`; `sys_hid_manager` 500–514 bei `0xC3xxx`.
+
+**Nächster Schritt:** den Verbraucher des Zustands finden (wer `+0xB0` liest)
+und dort, nur für `054C:0CE6`, Bit 12 als PS-Taste weitergeben – bzw. prüfen,
+wie `ps3_game_pad` die DS3-PS-Taste meldet, und denselben Weg nutzen.
+
 Jeder Schritt wird auf der Konsole getestet, bevor der nächste beginnt. Jeder
 Kernel-Eingriff bekommt einen Schalter in `ds45pad.txt` und wird beim Start nur
 angewendet, wenn die Firmware-Signatur des Codes exakt passt.

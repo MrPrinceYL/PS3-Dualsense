@@ -17,7 +17,8 @@
      the decoded state (button 13 = bit 0x1000), as ds5k does in LV2.
 
 Code goes into a zero gap of the text segment (Cobra's own netemu code ends
-at 0x47D0). Usage: python tools/netemu_patch.py in.elf out.elf"""
+at 0x47D0). Usage: python netemu_patch.py in.elf out.elf (make_ps2_netemu.py does it all)"""
+import os
 import struct
 import sys
 
@@ -29,7 +30,10 @@ MEMCPY = 0x118A90
 REPORT = 0x10D45C                     # HID gamepad report entry
 VT_REPORT_SLOT = 0x939190 + 0x68      # holds its OPD (0x7360A0)
 REPORT_OPD = 0x7360A0
-TPL = 'src/kernel/ds5_bt_record.bin'
+HERE = os.path.dirname(os.path.abspath(__file__))
+TPL = next(p for p in (os.path.join(HERE, 'ds5_bt_record.bin'),               # release zip
+                       os.path.join(HERE, '..', 'src', 'kernel', 'ds5_bt_record.bin'))  # repo
+           if os.path.exists(p))
 IOCTL = 0x10A7A4                      # HID gamepad ioctl entry (dev, cmd, a, b)
 VT_IOCTL_SLOT = 0x939190 + 0x50       # holds its OPD (0x735DB8)
 IOCTL_OPD = 0x735DB8

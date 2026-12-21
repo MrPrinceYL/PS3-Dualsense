@@ -61,9 +61,9 @@ is only included for old SDKs. `tests/` is stale (references removed symbols).
 
 - PS2 games run in their own LPAR without VSH or the plugin. Decrypted
   emulator: `re/netemu/ps2_netemu.elf` (Sony binary, never commit it or any
-  patched ELF/SELF). Patch with `tools/netemu_patch.py`, sign with
-  `tools/netemu_sign.sh`, verify with an RPCS3 `--decrypt` roundtrip + cmp,
-  deploy over `/dev_blind?1` to `/dev_blind/ps2emu/ps2_netemu.self`.
+  patched ELF/SELF). Install in one step (FTP, backup, patch, sign,
+  verify, upload): `ps2_netemu/make_ps2_netemu.py --ps3 <IP> --scetool <scetool>`
+  (WSL scetool with keys: `re/scetool/`, git-ignored). Patcher: `ps2_netemu/netemu_patch.py`.
   Original backup: `ds45pad/ps2_netemu_ORIGINAL.self` on the console.
 - Unfinished rumble/LED/battery work (`ne5.c`, a larger BT RX buffer) is on
   the local branch `wip/netemu-ne5`; every variant so far broke BT or crashed.

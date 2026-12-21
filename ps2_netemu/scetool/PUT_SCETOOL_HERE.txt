@@ -1,0 +1,1 @@
+Put scetool.exe and its "data" folder (with the keys) here.

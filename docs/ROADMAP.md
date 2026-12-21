@@ -26,7 +26,7 @@ in Pad-Daten übersetzt, und dort ansetzen.
 | P3 | **Vibration** über denselben nativen Pad (`cellPadSetActDirect` → DualSense-Output-Report) | **erledigt** (`ds5k`) |
 | P4 | **Koppeln per USB-Kabel** wie beim DS3 (Kabel rein → gekoppelt), Port bleibt beim Einstecken | **erledigt** (`ds5p`: Kopplung, BT nach Neustart, Wecken per PS-Taste, Übergabe BT → USB auf demselben Port; Vibration und Bewegung per Kabel; am Kabel ausgeschaltet bzw. eingesteckt nur Laden mit orange pulsierender Lichtleiste, PS-Taste verbindet) |
 | P5 | **Lightbar / Player-LEDs** wie die DS3-LEDs; **PS-Menü (PS-Taste halten)** mit allen DS3-Optionen, Akkustand | **erledigt** (LEDs, Lightbar, Akku per ioctl 4 im DS3-Format, Menü-Flag `0x800` wie beim Move) |
-| P7 | **PS2-Spiele** (`ps2_netemu`): Bluetooth, PS-Taste, USB | **erledigt** (`tools/netemu_patch.py`); Vibration, LEDs, Akku im Emulator offen |
+| P7 | **PS2-Emulator** (`ps2_netemu`): Bluetooth, PS-Taste, USB | **erledigt** (`ps2_netemu/`, Installation per Doppelklick); Vibration, LEDs, Akku im Emulator offen |
 | P6 | **Aufräumen:** alten LDD-Pfad entfernen, Konfiguration vereinfachen, README, Release | offen |
 
 ## P1: Vorgehen
@@ -164,12 +164,13 @@ nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slo
 - `ds5p` besitzt jetzt den Attach-Hook (LDD-Vtable `+0x60`), die Handover-Logik
   und das Aufwecken; sein Kontext liegt bei `0x1A80` (hinter dem Template).
 
-## P7: PS2-Spiele (`ps2_netemu`)
+## P7: PS2-Emulator (`ps2_netemu`)
 
 - PS2-Spiele laufen in einer eigenen LPAR (`ps2_netemu`) mit einer Kopie des
   LV2-HID/BT-Stacks, ohne VSH und ohne Plugin. Der Emulator wird deshalb als
-  Datei gepatcht (`tools/netemu_patch.py`) und neu signiert
-  (`tools/netemu_sign.sh`).
+  Datei gepatcht und neu signiert: `ps2_netemu/make_ps2_netemu.py` holt ihn per
+  FTP, sichert ihn, prüft die SHA-1 des Originals, patcht (`netemu_patch.py`),
+  signiert mit scetool, prüft per Entschlüsseln und spielt ihn zurück.
 - Der Emulator kennt nur die Pads aus `/tmp/game/ps2bootparam.dat` (VSH) und
   nimmt nur DS3, Move, Navigation und ein Hori-Pad an. Der Patch meldet den
   DualSense mit seinem BT-HID-Datensatz an und hängt die per Kabel

@@ -39,7 +39,7 @@ if ((Test-Path -LiteralPath $compat) -and !$sdkHasInfo2) {
 if ($Variant -eq 'game') {
     $sources += 'gamehook'; $flags += '-DDS45_GAME'; $auth = '1010000001000003'
 } else {
-    $sources += @('ds4','dualsense','padldd','usb','passthru')
+    $sources += @('ds4','dualsense','padldd','usb','passthru','native')
     $libs = @('-lusbd_stub') + $libs; $auth = '1070000052000001'
 }
 $objdir = Join-Path $PSScriptRoot "obj/$Variant"

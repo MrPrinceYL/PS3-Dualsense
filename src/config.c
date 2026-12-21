@@ -137,6 +137,7 @@ static void apply(ds45_config_t *c, const char *key, const char *val)
 	} else if (match(key, "MODE")) {
 		if      (match(val, "USB"))  c->mode = DS45_MODE_USB;
 		else if (match(val, "BT"))   c->mode = DS45_MODE_BT;
+		else if (match(val, "NATIVE")) c->mode = DS45_MODE_NATIVE;
 		else                         c->mode = DS45_MODE_AUTO;
 	} else if (match(key, "POLL_MS")) {
 		if (parse_int(val, &n) && n >= 1 && n <= 50) c->poll_ms = (uint32_t)n;

@@ -6,8 +6,11 @@
 # Plugin status: 1 = Enabled, 0 = Disabled
 ENABLE = 1
 
-# Connection mode: AUTO (automatically detects USB or Bluetooth)
-MODE = AUTO
+# Connection mode:
+#   NATIVE - the system drives the controller itself (one pad, port 1, PS
+#            button works; 4.84 CEX). Recommended.
+#   AUTO / USB / BT - legacy virtual-pad modes
+MODE = NATIVE
 
 # Maximum number of controllers managed by the plugin
 MAX_PADS = 1

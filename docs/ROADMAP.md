@@ -21,7 +21,7 @@ in Pad-Daten übersetzt, und dort ansetzen.
 | # | Ziel | Status |
 |---|------|--------|
 | P0 | **Stabilität:** kein Freeze beim Start, auch nicht beim Einschalten per PS-Taste | erledigt (`fix/bt-boot-freeze`, auf der Konsole getestet) |
-| P1 | **Ein Controller, nativ:** PS-Taste direkt am echten Pad, Port 1, kein virtueller Pad, keine Port-7-Zuweisung | Recherche |
+| P1 | **Ein Controller, nativ:** PS-Taste direkt am echten Pad, Port 1, kein virtueller Pad, keine Port-7-Zuweisung | **erledigt** (`MODE = NATIVE`) |
 | P2 | **Bewegungssteuerung (Sixaxis)** über denselben nativen Pad | offen |
 | P3 | **Vibration** über denselben nativen Pad (`cellPadSetActDirect` → DualSense-Output-Report) | offen |
 | P4 | **Koppeln per USB-Kabel** wie beim DS3 (Kabel rein → gekoppelt) | offen |
@@ -79,9 +79,23 @@ Codemuster, Rückfallebene).
 - DS3 hat einen eigenen Treiber `ps3_game_pad` (um `0x288000`–`0x293000`).
 - Syscall-Tabelle 4.84 CEX: `0x363BE0`; `sys_hid_manager` 500–514 bei `0xC3xxx`.
 
-**Nächster Schritt:** den Verbraucher des Zustands finden (wer `+0xB0` liest)
-und dort, nur für `054C:0CE6`, Bit 12 als PS-Taste weitergeben – bzw. prüfen,
-wie `ps3_game_pad` die DS3-PS-Taste meldet, und denselben Weg nutzen.
+### Lösung P1 (getestet auf CECH-2004B, 4.84 Rebug)
+
+- Lesepfade: Syscall 502 (`FUN_288D34`) liest einen Pad-Port; Typ 2 = Spiel,
+  Typ `0xFF`/`0x82` = System. Pad-Klasse 1 (`vtable 0x357428`) verteilt über
+  Port-Bit `0x40` an den `HidGamepadMgr`; Geräte-vtable DualSense `0x356EA8`.
+  Spiel-Read `FUN_DF19C`, System-Read `FUN_DEEB0`, beide mappen mit
+  `FUN_DEB9C` über eine Tabelle `{HID-Quelle, Zielcode}`.
+- Zuordnung VID/PID → Tabelle: Liste ab `0x356FB0` (`{u32 vidpid, u64 tabelle}`),
+  Ende `ffffffff` → Default-Tabelle `0x2D9EF8`. `0CE6`/`05C4`/`09CC` stehen
+  nicht drin. Quelle `0x14` = HID-Taste 13; Zielcode `0x62` = PS-Taste, die
+  Default-Tabelle hat keinen `0x62`-Eintrag.
+- `0x62` setzt nur Gerät `+0x2F4`; `FUN_DEEB0` macht daraus Bit `0x100` und
+  Press/Release-Events (`FUN_DE3E0`). `src/native.c` spiegelt Zustands-Bit 12
+  nach `+0x2F4` (nur Sony-PIDs, nur bei passender vtable/Map-Signatur).
+- `MODE = NATIVE`: kein LDD-Pad, keine Pad-Hooks, kein USB-Takeover. Ergebnis:
+  ein Controller auf Port 1, keine doppelten Eingaben, PS zeigt Port-Symbol
+  (Akku „–“ → P5), Spiele sehen genau einen Pad.
 
 Jeder Schritt wird auf der Konsole getestet, bevor der nächste beginnt. Jeder
 Kernel-Eingriff bekommt einen Schalter in `ds45pad.txt` und wird beim Start nur

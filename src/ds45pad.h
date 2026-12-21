@@ -227,6 +227,7 @@ typedef enum {
 	DS45_MODE_AUTO = 0,   /* USB when cabled, otherwise BT passthrough */
 	DS45_MODE_USB,        /* USB only                                  */
 	DS45_MODE_BT,         /* internal-Bluetooth passthrough only       */
+	DS45_MODE_NATIVE,     /* kernel's own HID pad, plugin adds PS only */
 } ds45_mode_t;
 
 typedef enum {
@@ -481,6 +482,9 @@ void passthru_poll(void);
 void passthru_release(void);
 void ds45_process_bt_input(uint32_t port_no, CellPadData *data);
 void ds45_trigger_bt_ps(int pressed);
+
+/* native.c */
+void native_poll(void);
 
 /* gamehook.c - in-game stick correction (DS45_GAME build) */
 int  gamehook_install(void);

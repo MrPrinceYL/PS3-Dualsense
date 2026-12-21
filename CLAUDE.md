@@ -1,0 +1,62 @@
+# CLAUDE.md
+
+Fork of `domyno6773/DualSense-PS3` (DS45Pad): VSH plugin for PS3 CFW/HEN that
+adds DualSense / DualSense Edge / DS4 support. Goal of this fork: the DualSense
+behaves 1:1 like a DualShock 3 (one controller, port 1, PS button, motion,
+rumble, USB pairing). Priorities and findings: `docs/ROADMAP.md`.
+
+## Working style
+
+- Reply to the user in German, short. Code, commits, docs in this file: English;
+  `docs/ROADMAP.md` is German.
+- Test every change on the console before pushing. Push to `origin`
+  (`MrPrinceYL/PS3-Dualsense`), never to `upstream` (`domyno6773/DualSense-PS3`).
+- Never commit `sdk/`, `re/`, `*.7z` or keys (git-ignored). The Sony SDK is
+  proprietary.
+- Do not run the SDK's executables yourself: the user runs the build command
+  (below). Signing with the user's PSL1GHT `make_sprx` and deploying is fine.
+
+## Console
+
+- CECH-2004B, 4.84 Rebug REX (CEX kernel), Cobra 8.1, webMAN MOD 1.47.35.
+- LAN: `192.168.178.121`. FTP (webftp_server) and HTTP (webMAN):
+  `/peek.lv2?<addr>`, `/dump.ps3?lv2|vsh`, `/getmem.ps3mapi?proc=<pid>&addr=..&len=..[&dump=<size>]`.
+  VSH pid: `16777984` (`01000300_main_vsh.self`).
+- `/dev_hdd0/boot_plugins.txt`: webftp_server, rtwifi, ds45pad (keep ds45pad
+  last so FTP comes up first). ps3xpad was removed for testing; the original
+  file is backed up as `/dev_hdd0/boot_plugins.txt.bak`.
+- Plugin: `/dev_hdd0/plugins/ds45pad/` (`ds45pad_vsh.sprx`, `ds45pad.txt`,
+  `ds45pad_devices.txt`); previous build kept as `ds45pad_vsh_original.sprx`.
+- Boot trace: `/dev_hdd0/tmp/ds45pad_boot.txt` (one marker per startup step).
+- Recovery if it hangs: FAT32 USB stick with an empty `boot_plugins.txt` in the
+  right USB port, boot, then restore over FTP.
+
+## Build and deploy
+
+```
+# user runs (from the Claude prompt with "!"):
+CELL_SDK='E:\PS3-Dualsense\sdk\cell\cell' SCE_PS3_ROOT='E:\PS3-Dualsense\sdk\cell\cell' powershell -NoProfile -ExecutionPolicy Bypass -File 'E:\PS3-Dualsense\src\build.ps1' -Variant vsh -PrxOnly
+# sign (WSL, PSL1GHT from the PS3-Wifi project):
+wsl.exe -d Ubuntu -u root -- bash -lc "cd /mnt/e/PS3-Dualsense/src/obj/vsh && /usr/local/ps3dev/bin/make_sprx ds45pad.prx ds45pad_vsh.sprx --pad"
+# deploy: back up the file on the console, upload over FTP, read it back and cmp
+```
+
+SDK 4.75 (`sdk/cell/cell`) already has `cellPadGetInfo2`; `patches/compat_pad.h`
+is only included for old SDKs. `tests/` is stale (references removed symbols).
+
+## Reverse engineering (LV2 4.84 CEX)
+
+- Reuse `E:\PS3-Wifi`: `tools/lv2xref.py` (strings, TOC refs, callers),
+  `tools/wm_peek.py` (live LV2 peek via webMAN), `ghidra/decomp.sh <hexoff…>`
+  (headless Ghidra → `ghidra/out/c/<off>.c`), dump `re/lv2_484CEX.bin`.
+- TOC `0x34FBB0` (same as 4.93). Kernel offsets below are from base
+  `0x8000000000000000`.
+- HID → pad translation is in the kernel `HidGamepadMgr` (`0xD62F8`–`0xE1044`),
+  not in `libio`. Manager: `**(TOC 0x34BB60)`, device arrays at `+0x60`/`+0x68`
+  (16 slots). Device object: VID/PID at `+0x2A`/`+0x2C`, button count `+0x68`,
+  pad state (0x54 bytes) at `*(+0xB0)`, raw report `*(+0xC0)`.
+- `FUN_D90E0`: report → 0x54-byte state (`[0..3]` button bits, `[4..]`
+  pressures, `0x44..0x4E` axes, `0x52` hat). `FUN_DA7BC`: per-report entry.
+  `FUN_DAAB0`: attach, parses the HID descriptor.
+- DualSense over BT reports the short report `0x01` (10 bytes, 14 buttons;
+  button 13 = PS, 14 = touchpad).

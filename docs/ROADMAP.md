@@ -25,7 +25,7 @@ in Pad-Daten übersetzt, und dort ansetzen.
 | P2 | **Bewegungssteuerung (Sixaxis)** über denselben nativen Pad | Rohdaten getestet, im Spiel noch ungetestet (`ds5k`) |
 | P3 | **Vibration** über denselben nativen Pad (`cellPadSetActDirect` → DualSense-Output-Report) | **erledigt** (`ds5k`) |
 | P4 | **Koppeln per USB-Kabel** wie beim DS3 (Kabel rein → gekoppelt) | offen |
-| P5 | **Lightbar / Player-LEDs** zeigen die Spielernummer wie die DS3-LEDs; Akkustand im XMB | Player-LEDs nach Port: Test ausstehend; Akku offen |
+| P5 | **Lightbar / Player-LEDs** zeigen die Spielernummer wie die DS3-LEDs; Akkustand im XMB | Player-LEDs + Lightbar-Farbe nach Port **erledigt**; Akku offen |
 | P6 | **Aufräumen:** alten LDD-Pfad entfernen, Konfiguration vereinfachen, README, Release | offen |
 
 ## P1: Vorgehen

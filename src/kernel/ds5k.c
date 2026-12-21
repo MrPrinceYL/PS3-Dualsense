@@ -197,7 +197,16 @@ static void send_output(struct ds5k_ctx *c, struct ds5k_slot *s, u64 dev, int in
 	if (c->enable & DS5K_EN_LEDS) {
 		m[1] = 0x14;                         /* lightbar, player indicator */
 		m[43] = player_leds(s->port);
-		/* m[44..46] = 0: lightbar off, like a DS3 */
+		{	/* lightbar colour per port, port 1 = DualSense default blue */
+			static const u8 rgb[8][3] = {
+				{0x00, 0x00, 0x00}, {0x00, 0x00, 0xFF}, {0xFF, 0x00, 0x00},
+				{0x00, 0xFF, 0x00}, {0xFF, 0x00, 0xFF}, {0xFF, 0x80, 0x00},
+				{0x00, 0xFF, 0xFF}, {0xFF, 0xFF, 0xFF} };
+			int p = s->port < 8 ? s->port : 0;
+			m[44] = rgb[p][0];
+			m[45] = rgb[p][1];
+			m[46] = rgb[p][2];
+		}
 		if (init) {
 			m[38] = 0x02;                /* lightbar setup control */
 			m[41] = 0x02;                /* light out (end pairing animation) */

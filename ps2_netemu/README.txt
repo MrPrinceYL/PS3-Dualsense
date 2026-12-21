@@ -1,50 +1,66 @@
-DualSense in PS2 games: patch for the PS2 emulator (ps2_netemu)
-===============================================================
+DualSense in PS2 games - installer for the PS2 emulator (ps2_netemu)
+====================================================================
 
-PS2 games run in the PS3's own PS2 emulator (ps2_netemu), where the plugin
-does not run. This tool patches your emulator so it accepts the DualSense:
-Bluetooth, PS button and USB in PS2 games. Sony's emulator itself cannot be
-shipped, so the tool takes the one on your PS3, patches it, signs it again
-and puts it back. It makes a backup first.
+PS2 games run in the PS3's own PS2 emulator (ps2_netemu), where the DS45Pad
+plugin does not run. This installer patches the emulator on your PS3 so it
+accepts the DualSense: Bluetooth, PS button and USB in PS2 games.
 
-Only for 4.84 Rebug REX (CEX) with Cobra. On any other firmware the tool
-stops and changes nothing.
+The installer takes the emulator from your PS3, backs it up there, patches
+it, signs it again, checks the result and puts it back. Nothing else on the
+PS3 is changed. Supported: 4.84 Rebug REX (CEX) with Cobra. On any other
+firmware it stops without changing anything.
 
-What you need
--------------
-1. The DS45Pad plugin from this download installed and working (step 1 of
-   the main README); the DualSense paired by USB cable in the XMB.
-2. webMAN MOD on the PS3 (FTP server on, which is the default).
-3. A Windows PC in the same network as the PS3.
-4. Python 3: https://www.python.org/downloads/
-   (when installing, tick "Add python.exe to PATH").
-5. scetool for Windows (scetool.exe) with its "data" folder containing the
-   PS3 keys. It is part of common PS3 resigning packages, for example
-   "TrueAncestor SELF Resigner" (folder "tools" or "scetool"). The keys are
-   not included here.
 
-Install (about one minute)
---------------------------
-1. Copy scetool.exe and its "data" folder into the "scetool" folder next to
-   this file, so that you have:
-       ps2_netemu\scetool\scetool.exe
-       ps2_netemu\scetool\data\keys   (and the other key files)
-2. Switch the PS3 on and stay in the XMB.
-3. Double-click install_ps2_netemu.bat and type the IP address of the PS3
-   (XMB: Settings > Network Settings > Settings and Connection Status List,
-   or the webMAN start page).
-4. Wait for "done: patched emulator installed and verified on the PS3".
-5. Plug the DualSense in once with the USB cable in the XMB, unplug it, start
-   a PS2 game and press the PS button.
+REQUIREMENTS
+------------
+- DS45Pad installed and working (main README, step "Installation"), the
+  DualSense paired once by USB cable in the XMB.
+- webMAN MOD on the PS3 (its FTP server is on by default).
+- A Windows PC in the same network as the PS3, with internet access.
+- Python 3 (free): https://www.python.org/downloads/
+  When installing, tick "Add python.exe to PATH".
 
-No reboot is needed.
+Not included, downloaded automatically on the first run:
+  scetool and the PS3 keys are needed to sign the emulator but may not be
+  redistributed with this project. The installer downloads them once from
+  aldostools' public GitHub repositories (scetool.exe and zlib1.dll from
+  webMAN-MOD, the key files from Mamba) into the "scetool" folder next to
+  it, and checks every file against a fixed hash.
 
-Undo
-----
-Double-click restore_ps2_netemu.bat: it puts the original emulator back
-(backup: /dev_hdd0/plugins/ds45pad/ps2_netemu_ORIGINAL.self). Run the
-install again after a firmware update.
 
-Linux / macOS
+INSTALLATION
+------------
+1. Switch the PS3 on and stay in the XMB.
+2. Double-click  install_ps2_netemu.bat
+3. Enter the IP address of the PS3. You find it on the PS3 under
+   Settings > Network Settings > Settings and Connection Status List.
+4. Wait for:  done: patched emulator installed and verified on the PS3.
+5. Start a PS2 game and press the PS button on the DualSense.
+
+No reboot is needed. Run the installer again after a firmware update.
+
+
+UNINSTALL
+---------
+Double-click  restore_ps2_netemu.bat  : it puts the original emulator back
+(backup on the PS3: /dev_hdd0/plugins/ds45pad/ps2_netemu_ORIGINAL.self).
+
+
+TROUBLESHOOTING
+---------------
+"Python 3 is not installed"   Install Python (see above), then start the
+                              installer again.
+"no FTP connection"           PS3 off, not in the XMB, wrong IP address or
+                              webMAN MOD not running.
+"not the original 4.84 Rebug REX emulator"
+                              Other firmware: not supported, nothing changed.
+DualSense does not connect    Plug it in once by USB in the XMB, unplug it,
+in the PS2 game               then start the game again.
+
+
+LINUX / MACOS
 -------------
 python3 make_ps2_netemu.py --ps3 <IP of the PS3> --scetool <path to scetool>
+(scetool built from https://github.com/naehrwert/scetool, the key files from
+https://github.com/aldostools/Mamba/tree/master/PS2_EMU/ps2emu_stage1_file/data
+in a "data" folder next to it)

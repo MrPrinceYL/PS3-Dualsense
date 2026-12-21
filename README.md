@@ -64,25 +64,30 @@ link key, the plugin restores the rest on every boot.
 ### PS2 emulator (ps2_netemu)
 
 PS2 games run in the PS3's own PS2 emulator, where the plugin does not run.
-The download has a folder `ps2_netemu/` that patches your emulator so it
-takes the DualSense (Bluetooth, PS button, USB). Sony's emulator cannot be
-shipped, so the tool takes the one on your PS3, backs it up, patches and
-re-signs it and puts it back. 4.84 Rebug REX only; on anything else it
-changes nothing.
+The folder `ps2_netemu/` of the download patches the emulator on your PS3 so
+it takes the DualSense (Bluetooth, PS button, USB). It backs the emulator up
+on the PS3, patches and re-signs it, verifies the result and puts it back.
+4.84 Rebug REX only; on anything else it changes nothing.
 
-You need: a Windows PC in the same network, [Python 3](https://www.python.org/downloads/)
-("Add python.exe to PATH"), webMAN MOD on the PS3, and `scetool.exe` with its
-`data` folder of PS3 keys (part of common resigning packages such as
-TrueAncestor SELF Resigner; the keys are not included).
+Requirements: webMAN MOD on the PS3, a Windows PC in the same network with
+internet access, and [Python 3](https://www.python.org/downloads/) (tick
+"Add python.exe to PATH").
 
-1. Copy `scetool.exe` and its `data` folder into `ps2_netemu/scetool/`.
-2. PS3 on, in the XMB. Double-click `ps2_netemu/install_ps2_netemu.bat` and
-   type the PS3's IP address.
-3. When it says `done`, plug the DualSense in once by USB in the XMB, unplug,
-   start a PS2 game, press PS. No reboot.
+1. PS3 on, in the XMB.
+2. Double-click `ps2_netemu/install_ps2_netemu.bat` and enter the PS3's IP
+   address (Settings > Network Settings > Settings and Connection Status List).
+3. When it says `done`, start a PS2 game and press PS. No reboot.
 
-Undo: `restore_ps2_netemu.bat`. Step by step: [`ps2_netemu/README.txt`](ps2_netemu/README.txt).
-Linux/macOS: `python3 ps2_netemu/make_ps2_netemu.py --ps3 <IP> --scetool <scetool>`.
+Uninstall: `ps2_netemu/restore_ps2_netemu.bat`. Details and troubleshooting:
+[`ps2_netemu/README.txt`](ps2_netemu/README.txt).
+
+> [!NOTE]
+> scetool and the PS3 keys may not be redistributed, so they are not in the
+> download. The installer fetches them once from aldostools' public
+> repositories ([webMAN-MOD](https://github.com/aldostools/webMAN-MOD):
+> `scetool.exe`, `zlib1.dll`; [Mamba](https://github.com/aldostools/Mamba):
+> key files) and checks each file against a fixed hash. Sony's emulator itself
+> is never downloaded or shipped: the one on your PS3 is patched.
 
 ### Recovery
 

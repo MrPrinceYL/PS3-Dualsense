@@ -5,8 +5,11 @@ patch, re-sign, verify, upload, read back and compare.
   python make_ps2_netemu.py --ps3 192.168.1.50 --scetool C:/tools/scetool/scetool.exe
   python make_ps2_netemu.py --ps3 192.168.1.50 --scetool ... --restore   # back to the original
 
-Needs: Python 3, scetool with its key files in data/ next to it, and
-webMAN MOD on the PS3 (FTP server and /dev_blind). Offline, from a copy of
+Needs webMAN MOD on the PS3 (FTP server and /dev_blind). scetool and the
+PS3 keys cannot be shipped with this project: on Windows, without
+--scetool, they are fetched once into scetool/ next to this script from
+aldostools' public GitHub repositories (scetool.exe and zlib1.dll from
+webMAN-MOD, the key files from Mamba), each checked against a fixed hash. Offline, from a copy of
 the file: --in ps2_netemu.self --out ps2_netemu_ds5.self (no upload).
 
 Only the emulator of 4.84 Rebug REX (CEX), as checked below, is patched: on
@@ -31,6 +34,45 @@ SIGN = ['--sce-type=SELF', '--compress-data=TRUE', '--skip-sections=TRUE', '--ke
         '--self-type=LV2', '--self-auth-id=1020000401000001', '--self-vendor-id=02000003',
         '--self-app-version=0004007800000000', '--self-fw-version=0004007800000000',
         '--self-cap-flags=00000000000000000000000000000000000000000000007B0000000100000000']
+
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RAW = 'https://raw.githubusercontent.com/aldostools/'
+WEBMAN = RAW + 'webMAN-MOD/d61ff32c946ff664fd7487d32489f6934ce98698/_Projects_/VshFpsCounter/vendor/scetool/'
+MAMBA = RAW + 'Mamba/edf0acb79344a33230f2bf7b83d0f9fd467b4aee/PS2_EMU/ps2emu_stage1_file/data/'
+TOOLS = [  # local path in scetool/, url, git blob SHA-1
+    ('scetool.exe', WEBMAN + 'scetool.exe', '19a9848538b67224b5fd158d9e5df7a5b3530d32'),
+    ('zlib1.dll', WEBMAN + 'zlib1.dll', '869b00d4a574faa6b7fe68967657bdacc1ed838a'),
+    ('data/keys', MAMBA + 'keys', '045c7262738fa2ca800451e9844ef7ca252a4527'),
+    ('data/ldr_curves', MAMBA + 'ldr_curves', '602292a4694f56dcc9f9d6f078327955d1b60abd'),
+    ('data/vsh_curves', MAMBA + 'vsh_curves', '8eea7364576bc9671c2aec2542874b5ff70804fb'),
+    ('data/curves', MAMBA + 'curves', '602292a4694f56dcc9f9d6f078327955d1b60abd'),
+    ('data/npdrm-const', MAMBA + 'npdrm-const', 'fa9d8b198f0193cd2445328db2b097d8677f840d'),
+    ('data/rif-key', MAMBA + 'rif-key', '739a0b069f8e951782cdbc23e917dd94dc6df366'),
+]
+
+
+def blob_sha1(data):
+    return hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest()
+
+
+def fetch_tools():
+    """scetool + keys into scetool/ (once); returns the path of scetool.exe"""
+    base = os.path.join(HERE, 'scetool')
+    for name, url, want in TOOLS:
+        path = os.path.join(base, *name.split('/'))
+        if os.path.exists(path) and blob_sha1(open(path, 'rb').read()) == want:
+            continue
+        print('downloading %s ...' % name)
+        try:
+            data = urllib.request.urlopen(url, timeout=60).read()
+        except OSError as e:
+            fail('could not download %s (%s): check the internet connection' % (url, e))
+        if blob_sha1(data) != want:
+            fail('%s does not match the expected file, not used' % url)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, 'wb').write(data)
+    return os.path.join(base, 'scetool.exe')
 
 
 def fail(msg):
@@ -115,15 +157,22 @@ class PS3:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--scetool', help='path to scetool(.exe); its keys in data/ next to it')
+    ap.add_argument('--scetool', help='path to scetool; its keys in data/ next to it (Windows: fetched if omitted)')
     ap.add_argument('--ps3', help='IP address of the PS3 (webMAN MOD)')
     ap.add_argument('--restore', action='store_true', help='put the original emulator back')
     ap.add_argument('--in', dest='src', help='offline: original ps2_netemu.self')
     ap.add_argument('--out', help='offline: where to write the patched SELF')
     a = ap.parse_args()
-    exe = os.path.abspath(a.scetool or '')
-    if not a.restore and not (a.scetool and os.path.isfile(exe)):
-        fail('scetool not found: %s' % (a.scetool or 'give --scetool <path>'))
+    exe = ''
+    if not a.restore:
+        if a.scetool:
+            exe = os.path.abspath(a.scetool)
+        elif os.name == 'nt':
+            exe = fetch_tools()
+        else:
+            fail('give --scetool <path to scetool>, with its keys in data/ next to it')
+        if not os.path.isfile(exe):
+            fail('scetool not found: %s' % exe)
 
     with tempfile.TemporaryDirectory() as work:
         if a.src:

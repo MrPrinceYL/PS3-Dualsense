@@ -17,5 +17,4 @@ sdk/
 *.7z
 re/
 ps2_netemu/scetool/*
-!ps2_netemu/scetool/PUT_SCETOOL_HERE.txt
 __pycache__/

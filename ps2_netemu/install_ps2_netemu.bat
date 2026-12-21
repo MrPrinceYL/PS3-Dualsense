@@ -13,16 +13,8 @@ if not defined PY (
   pause
   exit /b 1
 )
-if not exist "scetool\scetool.exe" (
-  echo scetool is missing.
-  echo Put scetool.exe and its "data" folder ^(with the keys^) into:
-  echo   %~dp0scetool\
-  echo See README.txt.
-  pause
-  exit /b 1
-)
 echo The PS3 must be on, in the XMB, with webMAN MOD running.
 set /p "IP=IP address of your PS3 (e.g. 192.168.1.50): "
-%PY% make_ps2_netemu.py --ps3 %IP% --scetool "scetool\scetool.exe" %*
+%PY% make_ps2_netemu.py --ps3 %IP% %*
 echo.
 pause

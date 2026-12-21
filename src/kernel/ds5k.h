@@ -16,7 +16,7 @@
 #ifndef DS5K_H
 #define DS5K_H
 
-#define DS5K_CTX_OFF   0x1C00   /* code must stay below this */
+#define DS5K_CTX_OFF   0x1A00   /* code must stay below this */
 #define DS5K_BIN_SIZE  0x2000   /* Cobra payloads above 8 KB froze the console */
 #define DS5K_MAGIC     0x4453354B484F4F4BULL /* "DS5KHOOK" */
 #define DS5K_SLOTS     4
@@ -50,8 +50,8 @@
 #define DS5K_OPD_HID_SEND    DS5K_K(0x318538)  /* FUN_D08EC(id, buf, len, cb, arg): USB out */
 
 /* ds5p: second payload (USB pairing, cable takeover), 8 KB like ds5k */
-#define DS5P_CTX_OFF   0x1A80   /* after the template; code must stay below DS5P_TPL_OFF */
-#define DS5P_TPL_OFF   0x1800   /* BT HID record template of the DualSense */
+#define DS5P_CTX_OFF   0x1B80   /* after the template; code must stay below DS5P_TPL_OFF */
+#define DS5P_TPL_OFF   0x1900   /* BT HID record template of the DualSense */
 #define DS5P_NFIX      60       /* offsetof(struct ds5p_ctx, n_fix), for pstart.S */
 #define DS5P_TPL_SIZE  0x26E
 #define DS5P_KNOWN     8        /* USB-paired DualSense addresses kept across boots */
@@ -73,6 +73,7 @@
 #define DS5K_PM_DONE         DS5K_K(0xE4DD4)   /* b FUN_E3D00      -> b done_thunk (SET status gate) */
 #define DS5K_BT_SETREC       DS5K_K(0xEF374)   /* bl FUN_F07F8 (VSH registers a device) -> bl rec_stub */
 #define DS5K_PM_REGISTER     DS5K_K(0xE3E28)   /* bl FUN_FB66C     -> bl reg_stub */
+#define DS5K_PM_PAIRED       DS5K_K(0xE511C)   /* b 0xE5034 (paired already) -> b repair_thunk */
 #define DS5K_PM_TABLE_P      DS5K_K(0x34BEC0)  /* TOC entry: 8 x {u32, s32 id, obj} */
 #define DS5K_OPD_HGM_GET     DS5K_K(0x319AC8)  /* FUN_DB5A0(): HID gamepad manager */
 #define DS5K_OPD_HGM_DISCONNECT DS5K_K(0x319B28) /* FUN_DB9CC(mgr, id): drop BT link */
@@ -143,6 +144,15 @@ struct ds5k_slot {
 	u8  out[80];        /* A2 + output report (kept until the next send) */
 };
 
+/* event trace, read with peek: what happened to the pads, also while
+ * VSH is gone (PS2 emulator); newest at e[(n - 1) % DS5_NTRACE] */
+#define DS5_NTRACE 32
+struct ds5_trace {
+	u32 n;
+	u32 pad;
+	struct { u32 tb; u8 tag, a; u16 b; u64 v; } e[DS5_NTRACE];
+};
+
 struct ds5k_ctx {
 	u64 magic;
 	u64 base;
@@ -163,6 +173,8 @@ struct ds5k_ctx {
 	u64 wake;           /* OPD set by ds5p: wake(dev) registers a pad that is off */
 	struct ds5k_slot slot[DS5K_SLOTS];
 	u8  rxbuf[0x60] __attribute__((aligned(16)));
+	u8  ioseen[32];     /* ioctl numbers traced since the last new connection */
+	struct ds5_trace tr;
 };
 
 struct ds5p_ctx {
@@ -182,6 +194,9 @@ struct ds5p_ctx {
 	u64 attach_obj;     /* HID gamepad LDD object of a held-back USB attach */
 	u64 wake_dev;       /* pad that registers now (PS button), not charge only */
 	u64 opd_attach[3], opd_defer[3], opd_wake[3];
+	u64 k;              /* ds5k's context (trace) */
+	u64 key_mac;        /* out: last address registered over USB ... */
+	u8  key[16];        /* ... and its link key (the PS2 emulator needs it) */
 };
 
 #define DS5K_EN_EXT     1   /* switch to extended reports, translate them */

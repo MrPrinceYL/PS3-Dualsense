@@ -31,6 +31,8 @@ typedef long (*fn6)(u64, u64, u64, u64, u64, u64);
 #define DEV_CAP68   0x6B   /* bit 0x10, 0x20: use the +0x70 capability bits */
 #define DEV_CAP70   0x70   /* 1 press, 2 sensor, 8 actuator */
 #define DEV_NEWDATA 0xD1
+#define DEV_STATE   0xB0   /* -> decoded state, u32 0: buttons (0x1000 PS) */
+#define DEV_PSFLAG  0x2F4  /* u8: PS pressed, read by the system read path */
 #define DEV_RUMBLE  0x310  /* set by ioctl 0xB, cleared by us */
 #define DEV_RUMBLE_OK 0x311
 #define DEV_KOUT_OK 0x312  /* kernel's own (foreign-format) rumble sender: keep 0 */
@@ -113,6 +115,20 @@ static inline void set_opd(u64 *opd, u64 entry)
 	opd[0] = entry;
 	opd[1] = DS5K_TOC;
 	opd[2] = 0;
+}
+
+static __attribute__((noinline, unused)) void trace(struct ds5k_ctx *k, u8 tag, u8 a, u16 b, u64 v)
+{
+	u32 i;
+
+	if (!k)
+		return;
+	i = k->tr.n++ % DS5_NTRACE;
+	k->tr.e[i].tb = (u32)(timebase() >> 16);   /* ~1.4 ms units */
+	k->tr.e[i].tag = tag;
+	k->tr.e[i].a = a;
+	k->tr.e[i].b = b;
+	k->tr.e[i].v = v;
 }
 
 #endif

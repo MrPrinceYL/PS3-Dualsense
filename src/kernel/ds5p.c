@@ -85,6 +85,7 @@ long ds5p_handover(u64 ldd, u64 type, s64 idx, u64 info, u64 base)
 		sync();
 		CALL3(DS5K_OPD_BT_DROP, CALL3(DS5K_OPD_HID_REF, (u64)S32(t, DEV_ID), 0, 0), 1, 0);
 		pctx_of(base)->n_takeover++;
+		trace((struct ds5k_ctx *)pctx_of(base)->k, 'H', (u8)u, (u16)b, dev);
 		return 0;
 	}
 	/* no BT twin: like a DS3 on the cable, charge only until the PS button
@@ -95,11 +96,16 @@ long ds5p_handover(u64 ldd, u64 type, s64 idx, u64 info, u64 base)
 		if (*cnt)
 			(*cnt)--;                /* FUN_DBF34 counted it */
 		CALL3(DS5K_OPD_HGM_OPEN, dev, 0, 0);
+		trace((struct ds5k_ctx *)pctx_of(base)->k, 'C', (u8)u, 0, dev);
 		return 0;
 	}
 	pctx_of(base)->wake_dev = 0;
 normal:
-	return CALL4(DS5K_OPD_HGM_REG, ldd, type, (u64)idx, info);
+	{
+		long r = CALL4(DS5K_OPD_HGM_REG, ldd, type, (u64)idx, info);
+		trace((struct ds5k_ctx *)pctx_of(base)->k, 'R', (u8)idx, (u16)r, dev);
+		return r;
+	}
 }
 
 /* PS button on a pad that is off (from ds5k, timer context): register it.
@@ -130,6 +136,7 @@ long ds5p_attach(u64 ldd, s32 id, u64 base)
 	struct ds5p_ctx *c = pctx_of(base);
 	u8 info[64] __attribute__((aligned(8)));
 
+	trace((struct ds5k_ctx *)c->k, 'A', (u8)on_usb(id), (u16)id, ldd);
 	if (on_usb(id) && CALL3(DS5K_OPD_HID_INFO, (u64)id, (u64)info, 0) == 0 &&
 	    info[14] == 0x05 && info[15] == 0x4C && info[16] == 0x0C && info[17] == 0xE6) {
 		c->attach_obj = ldd;
@@ -193,6 +200,9 @@ long ds5p_register(u64 addr, u64 cod, u64 name, u64 key, u64 base)
 	r = CALL4(DS5K_OPD_BT_KEY, U64(DS5K_BTKEYS_P, 0), (u64)k, cod, key);
 	CALL3(DS5K_OPD_UNLOCK, mtx, 0, 0);
 	if (r == 0) {
+		for (i = 0; i < 16; i++)
+			c->key[i] = ((const u8 *)key)[i];
+		c->key_mac = mac;            /* the plugin sees n_pair change */
 		put_record(mac, base);
 		for (i = 0; i < c->n_paired && c->paired[i] != mac; i++)
 			;
@@ -221,9 +231,10 @@ static int install_pairing(u64 base, u64 *stubs)
 	u32 w_done = branch(DS5K_PM_DONE, base + stubs[6], 0);
 	u32 w_reg = branch(DS5K_PM_REGISTER, base + stubs[7], 1);
 	u32 w_rec = branch(DS5K_BT_SETREC, base + stubs[9], 1);
+	u32 w_paired = branch(DS5K_PM_PAIRED, base + stubs[13], 0);
 	const u8 *t = (const u8 *)(base + DS5P_TPL_OFF);
 
-	if (!w_match || !w_getid || !w_setid || !w_done || !w_reg || !w_rec ||
+	if (!w_match || !w_getid || !w_setid || !w_done || !w_reg || !w_rec || !w_paired ||
 	    t[0] != 1 || t[2] != 0x05 || t[3] != 0x4C || t[4] != 0x0C || t[5] != 0xE6 ||
 	    *(volatile u32 *)DS5K_PM_MATCH_BNE != 0x409EFF8CU ||
 	    *(volatile u32 *)DS5K_PM_MATCH_B != 0x4BFFFFBCU ||
@@ -231,7 +242,8 @@ static int install_pairing(u64 base, u64 *stubs)
 	    *(volatile u32 *)DS5K_PM_SETID != 0x38000005U ||
 	    *(volatile u32 *)DS5K_PM_DONE != 0x4BFFEF2CU ||
 	    *(volatile u32 *)DS5K_PM_REGISTER != 0x48017845U ||
-	    *(volatile u32 *)DS5K_BT_SETREC != 0x48001485U)
+	    *(volatile u32 *)DS5K_BT_SETREC != 0x48001485U ||
+	    *(volatile u32 *)DS5K_PM_PAIRED != 0x4BFFFF18U)
 		return 0;
 	/* FUN_E3D00 waits until VSH has given flags for a VID/PID: give ours
 	 * (FUN_E5AB4: f8, f9, as VSH gives the motion controller) */
@@ -241,6 +253,7 @@ static int install_pairing(u64 base, u64 *stubs)
 	patch32(DS5K_PM_DONE, w_done);
 	patch32(DS5K_PM_REGISTER, w_reg);
 	patch32(DS5K_BT_SETREC, w_rec);
+	patch32(DS5K_PM_PAIRED, w_paired);
 	patch32(DS5K_PM_MATCH_B, w_match);
 	patch32(DS5K_PM_MATCH_BNE, 0x419EFFC0U);      /* beq cr7,0xE2F1C */
 	return 1;
@@ -283,6 +296,7 @@ long pair_entry(u64 base, u64 *stubs)
 			patch32(DS5K_HGM_REG_CALL, w);
 			U64(DS5K_LDD_VTABLE, DS5K_LDD_VT_ATTACH) = (u64)c->opd_attach;
 			k->wake = (u64)c->opd_wake;
+			c->k = (u64)k;
 			c->have_ds5k = 1;
 		}
 	}

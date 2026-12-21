@@ -136,6 +136,21 @@ reg_stub:	/* replaces "bl FUN_FB66C" in FUN_E3D00 (12 args, r3 vid, r4 pid) */
 	ori	12,12,0xb66c
 	mtctr	12
 	bctr
+repair_thunk:	/* FUN_E4F6C, replaces "b 0xE5034" (already paired with this
+		 * host: done without SET). A DualSense pairs again on every
+		 * plug, like a DS3 on the cable: fresh link key, which ds5p
+		 * hands to the plugin (the PS2 emulator needs it). r29 object */
+	lhz	0,0x12(29)
+	lis	12,0x8000
+	sldi	12,12,32
+	oris	12,12,0x000e
+	cmplwi	7,0,0x0ce6
+	beq	7,1f
+	ori	12,12,0x5034		/* as before */
+	b	2f
+1:	ori	12,12,0x50a4		/* bl FUN_E4988: SET feature, new key */
+2:	mtctr	12
+	bctr
 
 	.balign 8
 stub_table:	/* offsets from _start, read by pair_entry (indexes 3..12) */
@@ -143,4 +158,4 @@ stub_table:	/* offsets from _start, read by pair_entry (indexes 3..12) */
 	.quad match_thunk-_start, getid_thunk-_start, setid_thunk-_start
 	.quad done_thunk-_start, reg_stub-_start, handover_stub-_start
 	.quad rec_stub-_start, attach_stub-_start, defer_stub-_start
-	.quad wake_stub-_start
+	.quad wake_stub-_start, repair_thunk-_start

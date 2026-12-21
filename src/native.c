@@ -77,6 +77,8 @@ static int is_sony_pad(uint64_t ids)
 }
 
 static void paired_save(void);
+static void netemu_save(void);
+static int s_kps;                      /* ds5k sets the PS flag in the kernel */
 
 void native_poll(void)
 {
@@ -86,8 +88,12 @@ void native_poll(void)
 	uint64_t mgr, arr;
 	int i;
 
-	if ((++s_tick & 255) == 0)                /* a few seconds */
+	if ((++s_tick & 255) == 0) {              /* a few seconds */
 		paired_save();
+		netemu_save();
+	}
+	if (s_kps)                                /* also without VSH (PS2 emulator) */
+		return;
 	mgr = lv2_peek(HGM_MGR_PP);
 	if (!is_kptr(mgr))
 		return;
@@ -135,6 +141,7 @@ void native_poll(void)
  * vtable still holds the 4.84 CEX originals - so a second plugin start, or
  * another kernel, loads nothing. */
 static uint64_t s_known[DS5P_KNOWN];   /* DS45_PAIRED_FILE */
+static uint8_t  s_tpl[DS5P_TPL_SIZE];  /* BT HID record of the DualSense (ds5p.bin) */
 static int      s_nknown;
 static uint64_t s_pctx;                /* ds5p context in LV2, 0 = none */
 
@@ -162,8 +169,10 @@ void native_load_kernel(void)
 	ds45_boot_mark_hex("ds5k_ret", (uint32_t)r);
 	ds45_boot_mark_hex("ds5k_res_lo", (uint32_t)residence);
 	if (lv2_peek(DS5K_VTABLE + DS5K_VT_REPORT) == residence + DS5K_CTX_OFF +
-	    offsetof(struct ds5k_ctx, opd_report))
+	    offsetof(struct ds5k_ctx, opd_report)) {
 		ds45_boot_mark("ds5k_hooked");
+		s_kps = 1;
+	}
 	else
 		ds45_boot_mark("ds5k_not_hooked");
 
@@ -173,6 +182,7 @@ void native_load_kernel(void)
 		ds45_boot_mark("ds5p_no_file");
 		return;
 	}
+	memcpy(s_tpl, img + DS5P_TPL_OFF, sizeof s_tpl);
 	/* the pads paired by cable before: the kernel keeps only their link key
 	 * across a reboot, ds5p puts their BT record back */
 	n = ds45_read_file(DS45_PAIRED_FILE, (char *)s_known, sizeof s_known);
@@ -224,4 +234,85 @@ static void paired_save(void)
 		cellFsClose(fd);
 		ds45_boot_mark_hex("ds5p_saved", (uint32_t)s_nknown);
 	}
+}
+
+/* PS2 games run in their own LPAR (ps2_netemu) without LV2, VSH or this
+ * plugin. VSH hands the emulator only the BT pads registered in the
+ * settings; the patched emulator (tools/netemu_patch.py) appends the
+ * records in DS45_NETEMU_FILE, so the pads paired by cable connect there
+ * too. A record is the emulator's long format (0x218 bytes): address as
+ * LV2 keys it, VID/PID, flags, link key, SDP HID record. LV2 does not keep
+ * the link key readable, so ds5p hands over the one of each USB pairing
+ * and DS45_KEYS_FILE keeps it (address, key: 24 bytes per pad). */
+#define NE_REC   0x218
+#define KEY_REC  24
+
+static void netemu_save(void)
+{
+	static uint8_t keys[DS5P_KNOWN * KEY_REC];
+	static int s_nkeys = -1;
+	static uint32_t s_npair;
+	static uint8_t buf[DS5P_KNOWN * NE_REC];
+	uint64_t mac, q;
+	uint32_t np;
+	uint16_t sdp_len;
+	int i, j, n, fd, changed = 0;
+	uint64_t written;
+	uint8_t *r;
+
+	if (!s_pctx)
+		return;
+	if (s_nkeys < 0) {
+		n = ds45_read_file(DS45_KEYS_FILE, (char *)keys, sizeof keys);
+		s_nkeys = n > 0 ? n / KEY_REC : 0;
+		changed = 1;                              /* write once per boot */
+	}
+	np = (uint32_t)lv2_peek(s_pctx + offsetof(struct ds5p_ctx, pair_ok));   /* low word: n_pair */
+	if (np != s_npair) {                              /* a USB pairing: new key */
+		s_npair = np;
+		mac = lv2_peek(s_pctx + offsetof(struct ds5p_ctx, key_mac));
+		if (mac) {
+			for (i = 0; i < s_nkeys && memcmp(keys + KEY_REC * i, &mac, 8); i++)
+				;
+			if (i == s_nkeys) {
+				if (s_nkeys == DS5P_KNOWN) {      /* drop the oldest */
+					memmove(keys, keys + KEY_REC, KEY_REC * (DS5P_KNOWN - 1));
+					s_nkeys--;
+				}
+				i = s_nkeys++;
+			}
+			memcpy(keys + KEY_REC * i, &mac, 8);
+			q = lv2_peek(s_pctx + offsetof(struct ds5p_ctx, key));
+			memcpy(keys + KEY_REC * i + 8, &q, 8);
+			q = lv2_peek(s_pctx + offsetof(struct ds5p_ctx, key) + 8);
+			memcpy(keys + KEY_REC * i + 16, &q, 8);
+			if (cellFsOpen(DS45_KEYS_FILE, CELL_FS_O_WRONLY | CELL_FS_O_CREAT |
+			               CELL_FS_O_TRUNC, &fd, NULL, 0) == CELL_FS_SUCCEEDED) {
+				cellFsWrite(fd, keys, (uint64_t)s_nkeys * KEY_REC, &written);
+				cellFsClose(fd);
+			}
+			changed = 1;
+		}
+	}
+	sdp_len = (uint16_t)((s_tpl[0x76] << 8) | s_tpl[0x77]);
+	if (!changed || !sdp_len || sdp_len > NE_REC - 0x22 || 0x78 + sdp_len > DS5P_TPL_SIZE)
+		return;
+	memset(buf, 0, sizeof buf);
+	for (n = 0, j = s_nkeys - 1; j >= 0; j--) {        /* newest first */
+		r = buf + NE_REC * n++;
+		memcpy(&mac, keys + KEY_REC * j, 8);
+		r[1] = (uint8_t)(mac >> 16); r[2] = (uint8_t)(mac >> 8); r[3] = (uint8_t)mac;
+		r[4] = (uint8_t)(mac >> 24); r[6] = (uint8_t)(mac >> 40); r[7] = (uint8_t)(mac >> 32);
+		r[8] = 0x05; r[9] = 0x4C; r[10] = 0x0C; r[11] = 0xE6;
+		r[12] = 0x40;                                 /* as the emulator's own pads */
+		memcpy(r + 0x10, keys + KEY_REC * j + 8, 16);
+		r[0x20] = (uint8_t)(sdp_len >> 8); r[0x21] = (uint8_t)sdp_len;
+		memcpy(r + 0x22, s_tpl + 0x78, sdp_len);
+	}
+	if (cellFsOpen(DS45_NETEMU_FILE, CELL_FS_O_WRONLY | CELL_FS_O_CREAT |
+	               CELL_FS_O_TRUNC, &fd, NULL, 0) != CELL_FS_SUCCEEDED)
+		return;
+	cellFsWrite(fd, buf, (uint64_t)n * NE_REC, &written);
+	cellFsClose(fd);
+	ds45_boot_mark_hex("netemu_pads", (uint32_t)n);
 }

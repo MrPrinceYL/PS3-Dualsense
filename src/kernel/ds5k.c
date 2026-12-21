@@ -212,13 +212,33 @@ static void update_port(struct ds5k_ctx *c, struct ds5k_slot *s, u64 dev)
 	(void)c;
 }
 
+/* to the kernel's decoder, then the PS button: the read path turns
+ * dev+0x2F4 into the system's PS button (menu, also in the PS2 emulator,
+ * where VSH and the plugin are gone) */
+static __attribute__((noinline)) long pass(struct ds5k_ctx *c, u64 dev, u8 *buf, u64 len, u64 flag)
+{
+	long r = CALL4(c->orig_report, dev, buf, len, flag);
+	u64 st = U64(dev, DEV_STATE);
+	u8 ps;
+
+	if (st) {
+		ps = (*(volatile u32 *)st & 0x1000) ? 1 : 0;
+		if (B8(dev, DEV_PSFLAG) != ps) {
+			B8(dev, DEV_PSFLAG) = ps;
+			trace(c, 'P', ps, 0, dev);
+		}
+	}
+	if (c->enable & DS5K_EN_MOTION)      /* motion alone leaves the decoded */
+		B8(dev, DEV_NEWDATA) = 1;    /* state equal: flag every report */
+	return r;
+}
+
 long ds5k_report(u64 dev, u8 *buf, u64 len, u64 flag, u64 base)
 {
 	struct ds5k_ctx *c = ctx_of(base);
 	struct ds5k_slot *s;
 	u8 sh[10];
 	u64 now;
-	long r;
 
 	c->n_report++;
 	if (flag || !buf || len < 10 || !is_ds(dev) || !(c->enable & DS5K_EN_EXT) || !c->rx_ok)
@@ -227,6 +247,12 @@ long ds5k_report(u64 dev, u8 *buf, u64 len, u64 flag, u64 base)
 	s = slot_of(c, dev, 1);
 	if (!s)
 		return CALL4(c->orig_report, dev, buf, len, flag);
+	if (!s->seen_tb) {                   /* new connection */
+		int i;
+		for (i = 0; i < 32; i++)
+			c->ioseen[i] = 0;
+		trace(c, 'N', B8(dev, 0x20), (u16)B8(dev, DEV_UNREG) << 8 | B8(dev, 0x14), dev);
+	}
 	now = timebase();
 	s->seen_tb = now;
 
@@ -273,10 +299,7 @@ long ds5k_report(u64 dev, u8 *buf, u64 len, u64 flag, u64 base)
 			if (!s->pending)
 				s->ext = 1;
 		}
-		r = CALL4(c->orig_report, dev, buf, len, flag);
-		if (c->enable & DS5K_EN_MOTION)
-			B8(dev, DEV_NEWDATA) = 1;
-		return r;
+		return pass(c, dev, buf, len, flag);
 	}
 
 	if (buf[0] == 0x31 && len >= 64) {
@@ -293,12 +316,7 @@ long ds5k_report(u64 dev, u8 *buf, u64 len, u64 flag, u64 base)
 		update_port(c, s, dev);
 		if (s->pending && now - s->last_send_tb > SEND_GAP_MS * TB_PER_MS)
 			send_output(c, s, dev, 0);
-		r = CALL4(c->orig_report, dev, sh, 10, 0);
-		/* motion changes alone leave the decoded state equal, and the kernel
-		 * only flags new data on a change: flag it for every report */
-		if (c->enable & DS5K_EN_MOTION)
-			B8(dev, DEV_NEWDATA) = 1;
-		return r;
+		return pass(c, dev, sh, 10, 0);
 	}
 
 	if (buf[0] == 0x01 && !s->usb) {
@@ -309,7 +327,7 @@ long ds5k_report(u64 dev, u8 *buf, u64 len, u64 flag, u64 base)
 			send_output(c, s, dev, 1);
 		}
 	}
-	return CALL4(c->orig_report, dev, buf, len, flag);
+	return pass(c, dev, buf, len, flag);
 }
 
 long ds5k_ioctl(u64 dev, u64 cmd, u64 a, u64 b, u64 cc, u64 base)
@@ -364,6 +382,10 @@ long ds5k_ioctl(u64 dev, u64 cmd, u64 a, u64 b, u64 cc, u64 base)
 		 * Settings" in the PS button menu (power-off is ioctl 6) */
 		if ((u8)cmd == 2 && a && b == 0x15 && r == 0 && is_ds(dev))
 			*(volatile u8 *)(a + 0x13) |= 0x08;
+		if (is_ds(dev) && !(c->ioseen[(u8)cmd >> 3] & (1 << (cmd & 7)))) {
+			c->ioseen[(u8)cmd >> 3] |= (u8)(1 << (cmd & 7));
+			trace(c, 'I', (u8)cmd, (u16)r, dev);
+		}
 		return r;
 	}
 }

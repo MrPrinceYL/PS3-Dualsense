@@ -24,7 +24,7 @@ in Pad-Daten übersetzt, und dort ansetzen.
 | P1 | **Ein Controller, nativ:** PS-Taste direkt am echten Pad, Port 1, kein virtueller Pad, keine Port-7-Zuweisung | **erledigt** (`MODE = NATIVE`) |
 | P2 | **Bewegungssteuerung (Sixaxis)** über denselben nativen Pad | **erledigt** (`ds5k`, BT und USB) |
 | P3 | **Vibration** über denselben nativen Pad (`cellPadSetActDirect` → DualSense-Output-Report) | **erledigt** (`ds5k`) |
-| P4 | **Koppeln per USB-Kabel** wie beim DS3 (Kabel rein → gekoppelt), Port bleibt beim Einstecken | **erledigt** (`ds5p`: Kopplung, BT nach Neustart, Wecken per PS-Taste, Übergabe BT → USB auf demselben Port; Vibration und Bewegung per Kabel getestet) |
+| P4 | **Koppeln per USB-Kabel** wie beim DS3 (Kabel rein → gekoppelt), Port bleibt beim Einstecken | **erledigt** (`ds5p`: Kopplung, BT nach Neustart, Wecken per PS-Taste, Übergabe BT → USB auf demselben Port; Vibration und Bewegung per Kabel; am Kabel ausgeschaltet bzw. eingesteckt nur Laden mit orange pulsierender Lichtleiste, PS-Taste verbindet) |
 | P5 | **Lightbar / Player-LEDs** wie die DS3-LEDs; **PS-Menü (PS-Taste halten)** mit allen DS3-Optionen, Akkustand | **erledigt** (LEDs, Lightbar, Akku per ioctl 4 im DS3-Format, Menü-Flag `0x800` wie beim Move) |
 | P6 | **Aufräumen:** alten LDD-Pfad entfernen, Konfiguration vereinfachen, README, Release | offen |
 
@@ -148,3 +148,17 @@ nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slo
 - „Controller ausschalten“ und „Controller-Einstellungen“ zeigt VSH nur bei
   Flag `0x800` in den Fähigkeiten von ioctl 2 (der Move bekommt `0x1c06`).
   Ausschalten selbst ist ioctl 6 und trennt die BT-Verbindung.
+
+## P4/P5: Ausschalten und Laden am Kabel (wie DS3)
+
+- Ein DS3 am Kabel lädt nur, bis die PS-Taste gedrückt wird. `ds5p` meldet
+  einen USB-DualSense ohne BT-Zwilling deshalb nicht bei VSH an (`+0x54 = 1`,
+  Zähler zurück), öffnet ihn aber selbst, damit die Reports weiterlaufen.
+- „Controller ausschalten“ per Kabel (ioctl 6, vom Kernel nur für BT
+  umgesetzt): `ds5k` meldet das Pad ab (`FUN_D4E28`) und hält es offen.
+- Im Lade-Zustand pulsiert die Lichtleiste orange (von `ds5k` gesendet). Die
+  PS-Taste ruft per Timer `ds5p_wake` → `FUN_DBF34` auf und meldet das Pad an.
+- Wichtig: Reports müssen auch im Lade-Zustand durch `FUN_DA7BC` laufen, sonst
+  stellt der Kernel keinen neuen Lesevorgang ein.
+- `ds5p` besitzt jetzt den Attach-Hook (LDD-Vtable `+0x60`), die Handover-Logik
+  und das Aufwecken; sein Kontext liegt bei `0x1A80` (hinter dem Template).

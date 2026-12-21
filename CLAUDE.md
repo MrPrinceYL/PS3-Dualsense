@@ -45,11 +45,13 @@ Kernel payload `src/kernel/ds5k.bin` (PSL1GHT, run it yourself):
 ```
 wsl.exe -d Ubuntu -u root -- bash -lc "export PS3DEV=/usr/local/ps3dev; cd /mnt/e/PS3-Dualsense/src/kernel && make"
 ```
-Same for `ds5p.bin` (USB pairing, cable handover; needs ds5k). Each payload is
-8 KB, code must stay below its ctx offset (`-Os` crashes this GCC). Upload to
+Same for `ds5p.bin` (USB pairing, attach hook, cable handover, charge-only and
+wake; needs ds5k). Each payload is 8 KB, code must stay below its ctx offset
+(ds5p: below the template) (`-Os` crashes this GCC). Upload to
 `/dev_hdd0/plugins/ds45pad/`; loaded once per boot (reboot to reload). Live stats:
-ds5k ctx = `*(0x356EA8+0x68) - 0x28`, ds5p ctx = its base + `0x1400` (layout in
-`ds5k.h`). Paired BT addresses persist in `ds45pad/ds5_paired.bin` (user data,
+ds5k ctx = `*(0x356EA8+0x68) - 0x28`, ds5p ctx = its base + `DS5P_CTX_OFF` (layout in
+`ds5k.h`; the plugin writes into it, so changing `DS5P_CTX_OFF` needs a plugin
+rebuild before deploying the payload). Paired BT addresses persist in `ds45pad/ds5_paired.bin` (user data,
 not in git).
 
 SDK 4.75 (`sdk/cell/cell`) already has `cellPadGetInfo2`; `patches/compat_pad.h`

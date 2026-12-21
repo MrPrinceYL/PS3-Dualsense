@@ -24,6 +24,7 @@ typedef long (*fn6)(u64, u64, u64, u64, u64, u64);
 #define OUT_LEN     78                /* 0x31: id, seq, tag, 47 common, 24 pad, crc */
 
 /* device object (FUN_DA7BC and friends) */
+#define DEV_UNREG   0x54   /* u8: not registered with VSH */
 #define DEV_ID      0x18   /* s32 HID device id for FUN_D06D4 */
 #define DEV_VID     0x2A
 #define DEV_PID     0x2C
@@ -47,7 +48,7 @@ static inline void sync(void)
 	__asm__ volatile("sync" ::: "memory");
 }
 
-static inline u64 hid_transport(s32 id)
+static __attribute__((noinline, unused)) u64 hid_transport(s32 id)
 {
 	u64 o, b, e, ent, lb, le, t;
 
@@ -72,7 +73,7 @@ static inline u64 hid_transport(s32 id)
 /* BT address (0x0000AABBCCDDEEFF) of the HID device with this id: HID
  * transport list (as FUN_CE988 walks it) -> BT backend -> link (FUN_FA52C,
  * as the kernel's own send path does). */
-static inline u64 resolve_bdaddr(s32 id)
+static __attribute__((noinline, unused)) u64 resolve_bdaddr(s32 id)
 {
 	u64 t = hid_transport(id), be, link = 0;
 
@@ -89,7 +90,7 @@ static inline u64 resolve_bdaddr(s32 id)
 	       (*(volatile u32 *)(link + 8) & 0xFFFFFFU);
 }
 
-static inline int hgm_index(u64 dev)
+static __attribute__((noinline, unused)) int hgm_index(u64 dev)
 {
 	u64 hgm = U64(U64(DS5K_HGM_PP, 0), 0), arr;
 	int i;

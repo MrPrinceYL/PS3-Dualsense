@@ -32,6 +32,13 @@ static u64 usb_bdaddr(s32 id)
 	return 0;
 }
 
+static int on_usb(s32 id)
+{
+	u64 t = hid_transport(id), be;
+
+	return t && U64(t, 0xC0) && (be = U64(U64(t, 0xC0), 0x40)) && U64(be, 0) == DS5K_USB_BACKEND;
+}
+
 /* Replaces "bl FUN_D4E9C" in FUN_DBF34: registration of a HID gamepad with
  * the system. VSH binds the port to that registration (handle + index); the
  * kernel's DS3 driver keeps the port on a cable plug by giving the USB pad
@@ -43,16 +50,15 @@ long ds5p_handover(u64 ldd, u64 type, s64 idx, u64 info, u64 base)
 	u64 act = U64(ldd, 0x68), pool = U64(ldd, 0x60), reg = U64(ldd, 0x70);
 	u32 n = *(volatile u32 *)(ldd + 0x40), b;
 	int u = (signed char)idx;
-	u64 dev = (u >= 0 && (u32)u < n) ? U64(act, 8 * u) : 0, t, mac, be;
+	u64 dev = (u >= 0 && (u32)u < n) ? U64(act, 8 * u) : 0, t, mac;
 	volatile u32 *cnt;
 	u32 opens;
 
 	if (!dev || U16(dev, 0x2A) != 0x054C || U16(dev, 0x2C) != 0x0CE6 ||
-	    !(t = hid_transport(S32(dev, DEV_ID))) || !U64(t, 0xC0) ||
-	    !(be = U64(U64(t, 0xC0), 0x40)) || U64(be, 0) != DS5K_USB_BACKEND ||
-	    !(mac = usb_bdaddr(S32(dev, DEV_ID))))
+	    !on_usb(S32(dev, DEV_ID)))
 		goto normal;
-	for (b = 0; b < n; b++) {
+	mac = usb_bdaddr(S32(dev, DEV_ID));
+	for (b = 0; mac && b < n; b++) {
 		t = U64(act, 8 * b);
 		if (!t || t == dev || U16(t, 0x2A) != 0x054C || U16(t, 0x2C) != 0x0CE6 ||
 		    B8(t, 0x20) != 2 || B8(t, 0x54) || !B8(t, 0x15) || !U64(reg, 8 * b) ||
@@ -81,8 +87,61 @@ long ds5p_handover(u64 ldd, u64 type, s64 idx, u64 info, u64 base)
 		pctx_of(base)->n_takeover++;
 		return 0;
 	}
+	/* no BT twin: like a DS3 on the cable, charge only until the PS button
+	 * (ds5k sees it and calls wake). Kept open for its reports. */
+	if (pctx_of(base)->wake_dev != dev) {
+		B8(dev, DEV_UNREG) = 1;
+		cnt = (volatile u32 *)U64(DS5K_HGM_COUNT_P, 0);
+		if (*cnt)
+			(*cnt)--;                /* FUN_DBF34 counted it */
+		CALL3(DS5K_OPD_HGM_OPEN, dev, 0, 0);
+		return 0;
+	}
+	pctx_of(base)->wake_dev = 0;
 normal:
 	return CALL4(DS5K_OPD_HGM_REG, ldd, type, (u64)idx, info);
+}
+
+/* PS button on a pad that is off (from ds5k, timer context): register it.
+ * FUN_DBF34 takes the LDD lock and calls the handover hook above. */
+void ds5p_wake(u64 dev, u64 base)
+{
+	if (hgm_index(dev) >= 0 && B8(dev, DEV_UNREG)) {
+		pctx_of(base)->wake_dev = dev;
+		CALL3(DS5K_OPD_HGM_SETUP, U64(dev, 8), dev, 0);
+	}
+}
+
+/* USB DualSense: attach once the pairing manager knows its BT address, so
+ * the handover can find its BT twin (or after DEFER_ROUNDS). */
+static long usb_decide(struct ds5p_ctx *c, s32 id)
+{
+	if (!usb_bdaddr(id) && c->defer_left) {
+		c->defer_left--;
+		if (CALL3(DS5K_OPD_TIMER, DEFER_US, (u64)c->opd_defer, (u64)id) == 0)
+			return 0;
+	}
+	return CALL3(DS5K_OPD_ATTACH, c->attach_obj, (u64)id, 0);
+}
+
+/* HID gamepad LDD attach (class vtable +0x60) */
+long ds5p_attach(u64 ldd, s32 id, u64 base)
+{
+	struct ds5p_ctx *c = pctx_of(base);
+	u8 info[64] __attribute__((aligned(8)));
+
+	if (on_usb(id) && CALL3(DS5K_OPD_HID_INFO, (u64)id, (u64)info, 0) == 0 &&
+	    info[14] == 0x05 && info[15] == 0x4C && info[16] == 0x0C && info[17] == 0xE6) {
+		c->attach_obj = ldd;
+		c->defer_left = DEFER_ROUNDS;
+		return usb_decide(c, id);
+	}
+	return CALL3(DS5K_OPD_ATTACH, ldd, (u64)id, 0);
+}
+
+void ds5p_defer(s32 id, u64 base)
+{
+	usb_decide(pctx_of(base), id);
 }
 
 static void mac_key(u64 mac, u8 *k)
@@ -191,7 +250,8 @@ static int install_pairing(u64 base, u64 *stubs)
 long pair_entry(u64 base, u64 *stubs)
 {
 	_Static_assert(__builtin_offsetof(struct ds5p_ctx, n_fix) == DS5P_NFIX, "DS5P_NFIX");
-	_Static_assert(DS5P_CTX_OFF + sizeof(struct ds5p_ctx) <= DS5P_TPL_OFF, "ctx overlaps template");
+	_Static_assert(DS5P_TPL_OFF + DS5P_TPL_SIZE <= DS5P_CTX_OFF &&
+	               DS5P_CTX_OFF + sizeof(struct ds5p_ctx) <= DS5K_BIN_SIZE, "ctx layout");
 	struct ds5p_ctx *c = pctx_of(base);
 	struct ds5k_ctx *k;
 	u64 opd;
@@ -215,9 +275,14 @@ long pair_entry(u64 base, u64 *stubs)
 	if (opd != DS5K_OPD_REPORT && k->magic == DS5K_MAGIC &&
 	    *(volatile u32 *)DS5K_HGM_REG_CALL == DS5K_HGM_REG_WORD) {
 		u32 w = branch(DS5K_HGM_REG_CALL, base + stubs[8], 1);
-		if (w) {
+		if (w && U64(DS5K_LDD_VTABLE, DS5K_LDD_VT_ATTACH) == DS5K_OPD_ATTACH) {
+			set_opd(c->opd_attach, base + stubs[10]);
+			set_opd(c->opd_defer, base + stubs[11]);
+			set_opd(c->opd_wake, base + stubs[12]);
+			sync();
 			patch32(DS5K_HGM_REG_CALL, w);
-			k->takeover = 1;
+			U64(DS5K_LDD_VTABLE, DS5K_LDD_VT_ATTACH) = (u64)c->opd_attach;
+			k->wake = (u64)c->opd_wake;
 			c->have_ds5k = 1;
 		}
 	}

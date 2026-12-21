@@ -50,7 +50,7 @@
 #define DS5K_OPD_HID_SEND    DS5K_K(0x318538)  /* FUN_D08EC(id, buf, len, cb, arg): USB out */
 
 /* ds5p: second payload (USB pairing, cable takeover), 8 KB like ds5k */
-#define DS5P_CTX_OFF   0x1400
+#define DS5P_CTX_OFF   0x1A80   /* after the template; code must stay below DS5P_TPL_OFF */
 #define DS5P_TPL_OFF   0x1800   /* BT HID record template of the DualSense */
 #define DS5P_NFIX      60       /* offsetof(struct ds5p_ctx, n_fix), for pstart.S */
 #define DS5P_TPL_SIZE  0x26E
@@ -84,6 +84,8 @@
 #define DS5K_HGM_REG_CALL    DS5K_K(0xDC04C)   /* bl FUN_D4E9C in FUN_DBF34 */
 #define DS5K_HGM_REG_WORD    0x4BFF8E51U
 #define DS5K_OPD_HGM_OPEN    DS5K_K(0x3198D0)  /* FUN_D8ED4(dev): open, first one starts reports */
+#define DS5K_OPD_HGM_UNREG   DS5K_K(0x319060)  /* FUN_D4E28(ldd, idx): unregister */
+#define DS5K_OPD_HGM_SETUP   DS5K_K(0x319BB8)  /* FUN_DBF34(ldd, dev): register (locks) */
 #define DS5K_OPD_HGM_REG     DS5K_K(0x319078)  /* FUN_D4E9C(ldd, type, idx, info) */
 #define DS5K_HGM_COUNT_P     DS5K_K(0x34BCE8)  /* TOC entry: registered HID gamepads */
 #define DS5K_OPD_HID_REF     DS5K_K(0x318628)  /* FUN_D11C4(id) */
@@ -91,6 +93,7 @@
 #define DS5K_USB_BACKEND     DS5K_K(0x356310)  /* vtable of a USB HID transport backend */
 #define DEFER_US             20000
 #define DEFER_ROUNDS         75                /* 1.5 s at most */
+#define PULSE_GAP_MS         40                /* lightbar steps while charging only */
 #define DS5K_OPD_PM_FLAGS    DS5K_K(0x31AD70)  /* FUN_E59BC(vid, pid, f1, f2) */
 #define DS5K_OPD_LOCK        DS5K_K(0x512410)  /* FUN_135CC(mutex, 0) */
 #define DS5K_OPD_UNLOCK      DS5K_K(0x306160)  /* FUN_1D298(mutex) */
@@ -132,7 +135,7 @@ struct ds5k_slot {
 	u8  port;           /* system port 1..7, 0 = none (player LEDs) */
 	u8  usb;            /* connected by cable */
 	u8  port_tick;
-	u8  took;           /* USB: BT twin handled */
+	u8  off;            /* USB, not registered: 1 charge only, 2 waking up */
 	u8  led_port;       /* port the LEDs show (sent), resent only on a change */
 	u8  plug;           /* status byte 2: 1 headphone, 2 mic, 8 USB data, 0x10 USB power */
 	s32 id;             /* HID id: a new connection reusing the object resets the slot */
@@ -157,11 +160,7 @@ struct ds5k_ctx {
 	s32 last_send_ret;
 	u32 rx_ok;          /* receive buffer enlarged: extended mode allowed */
 	u32 pad1;
-	u64 takeover;       /* set by ds5p: cable handover installed, 0 = none */
-	u64 opd_attach[3], opd_defer[3];
-	u64 attach_obj;     /* HID gamepad LDD object of a held-back USB attach */
-	u32 defer_left;     /* timer rounds left to learn the pad's BT address */
-	u32 n_defer;        /* unused */
+	u64 wake;           /* OPD set by ds5p: wake(dev) registers a pad that is off */
 	struct ds5k_slot slot[DS5K_SLOTS];
 	u8  rxbuf[0x60] __attribute__((aligned(16)));
 };
@@ -179,6 +178,10 @@ struct ds5p_ctx {
 	u64 known[DS5P_KNOWN];   /* in: USB-paired BT addresses, the plugin's file */
 	u64 paired[DS5P_KNOWN];  /* out: addresses paired this boot, for that file */
 	u32 n_paired;
+	u32 defer_left;     /* timer rounds left to learn a USB pad's BT address */
+	u64 attach_obj;     /* HID gamepad LDD object of a held-back USB attach */
+	u64 wake_dev;       /* pad that registers now (PS button), not charge only */
+	u64 opd_attach[3], opd_defer[3], opd_wake[3];
 };
 
 #define DS5K_EN_EXT     1   /* switch to extended reports, translate them */

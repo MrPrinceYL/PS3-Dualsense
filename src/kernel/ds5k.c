@@ -21,7 +21,7 @@ static int is_ds(u64 dev)
 	return pid == 0x0CE6 || pid == 0x0DF2;   /* DualSense, DualSense Edge */
 }
 
-static struct ds5k_slot *slot_of(struct ds5k_ctx *c, u64 dev, int create)
+static __attribute__((noinline)) struct ds5k_slot *slot_of(struct ds5k_ctx *c, u64 dev, int create)
 {
 	struct ds5k_slot *free = 0;
 	int i;
@@ -111,7 +111,7 @@ static void send_output(struct ds5k_ctx *c, struct ds5k_slot *s, u64 dev, int in
 	u8 *o = s->out + 1, *m;
 	u32 crc;
 	long r;
-	int i, leds = (c->enable & DS5K_EN_LEDS) && (init || s->port != s->led_port);
+	int i, leds = (c->enable & DS5K_EN_LEDS) && (init || s->port != s->led_port || s->off);
 
 	for (i = 0; i < OUT_LEN + 1; i++)
 		s->out[i] = 0;
@@ -136,6 +136,11 @@ static void send_output(struct ds5k_ctx *c, struct ds5k_slot *s, u64 dev, int in
 		m[43] = player_leds(s->port);
 		{	/* lightbar colour per port, port 1 = DualSense default blue */
 			u32 rgb = lightbar_rgb(s->port);
+			if (s->off) {                /* orange, ~2 s breathing */
+				u32 ph = (u32)(timebase() / (TB_PER_MS * 8)) & 255;
+				u32 v = ph < 128 ? ph * 2 : (255 - ph) * 2;
+				rgb = v << 16 | (v * 3 / 10) << 8;
+			}
 			m[44] = (u8)(rgb >> 16);
 			m[45] = (u8)(rgb >> 8);
 			m[46] = (u8)rgb;
@@ -243,6 +248,25 @@ long ds5k_report(u64 dev, u8 *buf, u64 len, u64 flag, u64 base)
 			s->pending = 1;
 		}
 		capture(s, buf + 1);
+		/* off (PS menu, or plugged in while off): charge only, the lightbar
+		 * pulses orange like a DualSense on a charger; the PS button
+		 * registers the pad (ds5p's wake) */
+		if (B8(dev, DEV_UNREG)) {
+			if (!s->off) {
+				s->off = 1;
+				s->port = 0;
+			}
+			if (now - s->last_send_tb > PULSE_GAP_MS * TB_PER_MS) {
+				send_output(c, s, dev, !s->ext);
+				s->ext = 1;
+			}
+			if (buf[10] & 1 && s->off == 1 && c->wake &&
+			    CALL3(DS5K_OPD_TIMER, DEFER_US, c->wake, dev) == 0)
+				s->off = 2;
+			/* still through the kernel: it queues the next read */
+			return CALL4(c->orig_report, dev, buf, len, flag);
+		}
+		s->off = 0;
 		update_port(c, s, dev);
 		if (s->pending && now - s->last_send_tb > SEND_GAP_MS * TB_PER_MS) {
 			send_output(c, s, dev, !s->ext);  /* first one: lightbar setup */
@@ -301,6 +325,23 @@ long ds5k_ioctl(u64 dev, u64 cmd, u64 a, u64 b, u64 cc, u64 base)
 		B8(dev, DEV_CAP70) = (u8)((B8(dev, DEV_CAP70) & ~0x0B) | cap);
 		B8(dev, DEV_RUMBLE_OK) = (c->enable & DS5K_EN_RUMBLE) ? 1 : 0;
 		B8(dev, DEV_KOUT_OK) = 0;
+	}
+	/* "Turn Off the Controller" (ioctl 6) on the cable: the kernel only
+	 * drops BT links. Like a DS3 on USB: leave the system (unregister; the
+	 * LEDs go dark with the port), keep charging, PS button comes back. */
+	if ((u8)cmd == 6 && c->wake && is_ds(dev) && B8(dev, 0x20) == 1) {
+		struct ds5k_slot *s = slot_of(c, dev, 0);
+		u64 ldd = U64(dev, 8);
+		int i = B8(dev, 0x14);
+		volatile u32 *cnt = (volatile u32 *)U64(DS5K_HGM_COUNT_P, 0);
+		if (!s || B8(dev, DEV_UNREG) || !U64(U64(ldd, 0x70), 8 * i))
+			return -1;
+		CALL3(DS5K_OPD_HGM_UNREG, ldd, (u64)i, 0);
+		B8(dev, DEV_UNREG) = 1;              /* its detach: nothing to unregister */
+		if (*cnt)
+			(*cnt)--;
+		CALL3(DS5K_OPD_HGM_OPEN, dev, 0, 0); /* VSH closes it: keep the reports */
+		return 0;
 	}
 	/* battery (ioctl 4, one byte), DS3 format: 0..5, 0xEE charging,
 	 * 0xEF full; the kernel answers it only for Move-like pads */
@@ -400,70 +441,6 @@ static int enlarge_rx(struct ds5k_ctx *c)
 	return 1;
 }
 
-/* BT address of a DualSense on USB, as the pairing manager read it (feature
- * 0x09): its HID id is the pairing LDD's, the transport is shared. */
-static u64 usb_bdaddr(s32 id)
-{
-	u64 t = hid_transport(id), tbl = U64(DS5K_PM_TABLE_P, 0), o, mac = 0;
-	int i, k;
-
-	if (!t || !tbl)
-		return 0;
-	for (i = 0; i < 8; i++) {
-		o = U64(tbl, 16 * i + 8);
-		if (!o || B8(o, 8) != 0 || U16(o, 0x12) != 0x0CE6)
-			continue;
-		if (U64(hid_transport(S32(o, 0xC)), 0xC0) != U64(t, 0xC0))
-			continue;
-		for (k = 0; k < 6; k++)
-			mac = (mac << 8) | B8(o, 0x48 + k);
-		return mac;
-	}
-	return 0;
-}
-
-static int on_usb(s32 id)
-{
-	u64 t = hid_transport(id), be;
-
-	return t && U64(t, 0xC0) && (be = U64(U64(t, 0xC0), 0x40)) && U64(be, 0) == DS5K_USB_BACKEND;
-}
-
-/* USB DualSense: attach once the pairing manager knows its BT address, so
- * ds5p's registration hook can find its BT twin (or after DEFER_ROUNDS). */
-static long usb_decide(struct ds5k_ctx *c, s32 id)
-{
-	if (!usb_bdaddr(id) && c->defer_left) {
-		c->defer_left--;
-		if (CALL3(DS5K_OPD_TIMER, DEFER_US, (u64)c->opd_defer, (u64)id) == 0)
-			return 0;
-	}
-	return CALL3(DS5K_OPD_ATTACH, c->attach_obj, (u64)id, 0);
-}
-
-long ds5k_attach(u64 ldd, s32 id, u64 base)
-{
-	struct ds5k_ctx *c = ctx_of(base);
-	u8 info[64] __attribute__((aligned(8)));
-	u16 pid;
-
-	if (c->takeover &&            /* ds5p pairs over USB: the address comes */
-	    on_usb(id) &&
-	    CALL3(DS5K_OPD_HID_INFO, (u64)id, (u64)info, 0) == 0 &&
-	    info[14] == 0x05 && info[15] == 0x4C &&
-	    ((pid = (u16)(info[16] << 8 | info[17])) == 0x0CE6)) {
-		c->attach_obj = ldd;
-		c->defer_left = DEFER_ROUNDS;
-		return usb_decide(c, id);
-	}
-	return CALL3(DS5K_OPD_ATTACH, ldd, (u64)id, 0);
-}
-
-void ds5k_defer(s32 id, u64 base)
-{
-	usb_decide(ctx_of(base), id);
-}
-
 long payload_entry(u64 base, u64 *stubs)
 {
 	_Static_assert(DS5K_CTX_OFF + sizeof(struct ds5k_ctx) <= DS5K_BIN_SIZE, "ctx too big");
@@ -475,8 +452,7 @@ long payload_entry(u64 base, u64 *stubs)
 		return -1;
 	if (U64(vt, DS5K_VT_REPORT) != DS5K_OPD_REPORT ||
 	    U64(vt, DS5K_VT_READ) != DS5K_OPD_READ ||
-	    U64(vt, DS5K_VT_IOCTL) != DS5K_OPD_IOCTL ||
-	    U64(DS5K_LDD_VTABLE, DS5K_LDD_VT_ATTACH) != DS5K_OPD_ATTACH)
+	    U64(vt, DS5K_VT_IOCTL) != DS5K_OPD_IOCTL)
 		return -2;
 
 	c->magic = DS5K_MAGIC;
@@ -497,10 +473,7 @@ long payload_entry(u64 base, u64 *stubs)
 	set_opd(c->opd_report, base + stubs[0]);
 	set_opd(c->opd_read, base + stubs[1]);
 	set_opd(c->opd_ioctl, base + stubs[2]);
-	set_opd(c->opd_attach, base + stubs[3]);
-	set_opd(c->opd_defer, base + stubs[4]);
 	sync();
-	U64(DS5K_LDD_VTABLE, DS5K_LDD_VT_ATTACH) = (u64)c->opd_attach;
 	U64(vt, DS5K_VT_IOCTL) = (u64)c->opd_ioctl;
 	U64(vt, DS5K_VT_READ) = (u64)c->opd_read;
 	U64(vt, DS5K_VT_REPORT) = (u64)c->opd_report;

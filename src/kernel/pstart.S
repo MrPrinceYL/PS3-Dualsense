@@ -27,6 +27,30 @@ handover_stub:	/* replaces "bl FUN_D4E9C": handover(ldd, type, idx, info, base) 
 	addi	7,7,_start-2b
 	b	ds5p_handover
 
+attach_stub:	/* HID gamepad LDD attach: attach(ldd, hid_id, base) */
+	mflr	0
+	bl	2f
+2:	mflr	5
+	mtlr	0
+	addi	5,5,_start-2b
+	b	ds5p_attach
+
+defer_stub:	/* timer: defer(hid_id, base) */
+	mflr	0
+	bl	2f
+2:	mflr	4
+	mtlr	0
+	addi	4,4,_start-2b
+	b	ds5p_defer
+
+wake_stub:	/* timer from ds5k: wake(dev, base) */
+	mflr	0
+	bl	2f
+2:	mflr	4
+	mtlr	0
+	addi	4,4,_start-2b
+	b	ds5p_wake
+
 /* USB pairing thunks, reached by "b"/"bl" patched into the pairing manager.
  * They use only the register they produce and cr7 (dead at each site). */
 match_thunk:	/* FUN_E2EDC, VID 054C, r0 = PID: return 1 for the DualSense */
@@ -114,8 +138,9 @@ reg_stub:	/* replaces "bl FUN_FB66C" in FUN_E3D00 (12 args, r3 vid, r4 pid) */
 	bctr
 
 	.balign 8
-stub_table:	/* offsets from _start, read by pair_entry (indexes 3..9) */
+stub_table:	/* offsets from _start, read by pair_entry (indexes 3..12) */
 	.quad 0, 0, 0
 	.quad match_thunk-_start, getid_thunk-_start, setid_thunk-_start
 	.quad done_thunk-_start, reg_stub-_start, handover_stub-_start
-	.quad rec_stub-_start
+	.quad rec_stub-_start, attach_stub-_start, defer_stub-_start
+	.quad wake_stub-_start

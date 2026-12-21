@@ -20,7 +20,7 @@ ds5k.bin: ds5k.elf mkpad.py
 
 ds5p.bin: ds5p.elf mkpad.py ds5_bt_record.bin
 	$(OBJCOPY) -O binary -j .text $< $@.code
-	python3 mkpad.py $@.code $@ DS5P_CTX_OFF DS5P_TPL_OFF ds5_bt_record.bin
+	python3 mkpad.py $@.code $@ DS5P_TPL_OFF DS5P_TPL_OFF ds5_bt_record.bin
 
 # Refuse a payload that touches its own TOC/.rodata/.data (r2 is the kernel TOC at runtime).
 check: ds5k.elf ds5p.elf

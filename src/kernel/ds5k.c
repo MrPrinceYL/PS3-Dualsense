@@ -302,7 +302,29 @@ long ds5k_ioctl(u64 dev, u64 cmd, u64 a, u64 b, u64 cc, u64 base)
 		B8(dev, DEV_RUMBLE_OK) = (c->enable & DS5K_EN_RUMBLE) ? 1 : 0;
 		B8(dev, DEV_KOUT_OK) = 0;
 	}
-	return CALL5(c->orig_ioctl, dev, cmd, a, b, cc);
+	/* battery (ioctl 4, one byte), DS3 format: 0..5, 0xEE charging,
+	 * 0xEF full; the kernel answers it only for Move-like pads */
+	if ((u8)cmd == 4 && a && b == 1 && is_ds(dev)) {
+		struct ds5k_slot *s = slot_of(c, dev, 0);
+		u8 st, lv, v = 0;
+		if (s) {
+			st = s->battery >> 4;
+			lv = s->battery & 0xF;
+			v = st == 2 ? 0xEF : st == 1 ? 0xEE :
+			    lv == 0 ? 1 : lv <= 2 ? 2 : lv <= 4 ? 3 : lv <= 7 ? 4 : 5;
+		}
+		*(volatile u8 *)a = v;
+		return s ? 0 : -1;
+	}
+	{
+		long r = CALL5(c->orig_ioctl, dev, cmd, a, b, cc);
+		/* device info (ioctl 2): flag 0x800, as the kernel gives the Move,
+		 * makes VSH offer "Turn Off the Controller" and "Controller
+		 * Settings" in the PS button menu (power-off is ioctl 6) */
+		if ((u8)cmd == 2 && a && b == 0x15 && r == 0 && is_ds(dev))
+			*(volatile u8 *)(a + 0x13) |= 0x08;
+		return r;
+	}
 }
 
 static u16 sensor(s32 raw, s32 div, int neg)

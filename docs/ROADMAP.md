@@ -22,10 +22,10 @@ in Pad-Daten übersetzt, und dort ansetzen.
 |---|------|--------|
 | P0 | **Stabilität:** kein Freeze beim Start, auch nicht beim Einschalten per PS-Taste | erledigt (`fix/bt-boot-freeze`, auf der Konsole getestet) |
 | P1 | **Ein Controller, nativ:** PS-Taste direkt am echten Pad, Port 1, kein virtueller Pad, keine Port-7-Zuweisung | **erledigt** (`MODE = NATIVE`) |
-| P2 | **Bewegungssteuerung (Sixaxis)** über denselben nativen Pad | Rohdaten getestet, im Spiel noch ungetestet (`ds5k`) |
+| P2 | **Bewegungssteuerung (Sixaxis)** über denselben nativen Pad | **erledigt** (`ds5k`, BT und USB) |
 | P3 | **Vibration** über denselben nativen Pad (`cellPadSetActDirect` → DualSense-Output-Report) | **erledigt** (`ds5k`) |
 | P4 | **Koppeln per USB-Kabel** wie beim DS3 (Kabel rein → gekoppelt), Port bleibt beim Einstecken | **erledigt** (`ds5p`: Kopplung, BT nach Neustart, Wecken per PS-Taste, Übergabe BT → USB auf demselben Port; Vibration und Bewegung per Kabel getestet) |
-| P5 | **Lightbar / Player-LEDs** zeigen die Spielernummer wie die DS3-LEDs; Akkustand im XMB | Player-LEDs + Lightbar-Farbe nach Port **erledigt**; Akku offen |
+| P5 | **Lightbar / Player-LEDs** wie die DS3-LEDs; **PS-Menü (PS-Taste halten)** mit allen DS3-Optionen, Akkustand | **erledigt** (LEDs, Lightbar, Akku per ioctl 4 im DS3-Format, Menü-Flag `0x800` wie beim Move) |
 | P6 | **Aufräumen:** alten LDD-Pfad entfernen, Konfiguration vereinfachen, README, Release | offen |
 
 ## P1: Vorgehen
@@ -139,3 +139,12 @@ nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slo
   Aufruf in `FUN_DBF34`, tauscht USB-Pad und BT-Zwilling im Index, übernimmt
   Handle und Öffnen-Zähler (`FUN_D8ED4` startet die Reports) und trennt die
   BT-Verbindung. Ergebnis: Port bleibt, Eingabe läuft direkt per USB.
+
+## P5: Befunde (PS-Menü)
+
+- VSH fragt den Akku mit HGM-ioctl 4 (1 Byte) ab; der Kernel beantwortet ihn
+  nur für Move-artige Pads. `ds5k` antwortet für den DualSense im DS3-Format
+  (1..5, `0xEE` lädt, `0xEF` voll) aus dem Statusbyte des Controllers.
+- „Controller ausschalten“ und „Controller-Einstellungen“ zeigt VSH nur bei
+  Flag `0x800` in den Fähigkeiten von ioctl 2 (der Move bekommt `0x1c06`).
+  Ausschalten selbst ist ioctl 6 und trennt die BT-Verbindung.

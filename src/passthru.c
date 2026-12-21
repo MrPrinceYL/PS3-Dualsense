@@ -310,7 +310,10 @@ void ds45_inject_bt_pad(uint64_t r_w0, uint64_t r_w1)
 			if (g == 1) {
 				s_game_streak++;
 				s_vsh_streak = 0;
-				if (s_game_streak >= 1)
+				/* Require 3 consecutive detections (~300ms): system processes
+				 * come and go briefly while the console boots or changes
+				 * state, and a single sighting must not count as a game. */
+				if (s_game_streak >= 3)
 					s_is_game_cached = 1;
 			} else {
 				s_vsh_streak++;
@@ -566,9 +569,22 @@ void ds45_process_bt_input(uint32_t port_no, CellPadData *data)
 	(void)port_no;
 }
 
+/* A controller that wakes the console (PS button from standby) is connected
+ * over Bluetooth before the XMB is up. Injecting LDD data or deciding we are
+ * "in game" during that window froze FW 4.84 at the boot logo: transient boot
+ * processes made check_is_game_running() report a game. So nothing is
+ * injected until the system has had time to settle. */
+#define DS45_BT_SETTLE_MS 20000
+
 void passthru_poll(void)
 {
+	static uint32_t s_since_start_ms = 0;
+	int settled;
 	int i;
+
+	if (s_since_start_ms < DS45_BT_SETTLE_MS)
+		s_since_start_ms += g_cfg.poll_ms;
+	settled = (s_since_start_ms >= DS45_BT_SETTLE_MS);
 
 	for (i = 0; i < DS45_MAX_PADS; i++) {
 		ds45_pad_t *pad = &g_pads[i];
@@ -583,6 +599,9 @@ void passthru_poll(void)
 			continue;
 		}
 
+		if (!settled)
+			continue;
+
 		/* Internal Bluetooth: Live Kernel Memory Monitoring via Syscall 6 (sys_cfw_peek) */
 		{
 			static int s_bt_init_done = 0;
@@ -590,7 +609,7 @@ void passthru_poll(void)
 
 			if (!s_bt_init_done) {
 				s_bt_init_done = 1;
-				/* FW 4.93 TOC = 0x34FBB0, bt_rtoc_entry_1 = -0x3680 */
+				/* FW 4.84 and 4.93 CEX: TOC = 0x34FBB0 (verified from a 4.84 LV2 dump), bt_rtoc_entry_1 = -0x3680 */
 				s_bt_work_addr = peekq(0x800000000034FBB0ULL - 0x3680ULL);
 				ds45_boot_mark_u64("PEEK_BT_WORK", s_bt_work_addr);
 			}

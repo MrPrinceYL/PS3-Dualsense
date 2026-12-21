@@ -29,7 +29,11 @@ $sources = @('libc','util','hook','config','sticks','diag','main')
 $libs = @('-lio_stub','-lfs_stub','-llv2_stub')
 $compat = Join-Path $PSScriptRoot '../patches/compat_pad.h'
 $flags = @('-mprx','-Os','-ffunction-sections','-fdata-sections','-fno-builtin-printf','-nodefaultlibs','-std=gnu99','-Wall','-Wno-unused-parameter','-I',$include)
-if (Test-Path -LiteralPath $compat) {
+# The shim only exists for old SDKs (e.g. 192.001) whose pad library lacks
+# cellPadGetInfo2(); newer SDKs declare it and the shim would clash.
+$padHeader = Join-Path $include 'cell/pad/libpad.h'
+$sdkHasInfo2 = (Test-Path -LiteralPath $padHeader) -and (Select-String -LiteralPath $padHeader -Pattern 'cellPadGetInfo2' -Quiet)
+if ((Test-Path -LiteralPath $compat) -and !$sdkHasInfo2) {
     $flags = @('-include', $compat) + $flags
 }
 if ($Variant -eq 'game') {

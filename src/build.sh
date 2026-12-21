@@ -48,7 +48,9 @@ fi
 
 COMPAT_PAD="../patches/compat_pad.h"
 EXTRA_INC=""
-if [ -f "$COMPAT_PAD" ]; then
+# Only for old SDKs whose pad library lacks cellPadGetInfo2(); newer ones
+# declare it and the shim would clash.
+if [ -f "$COMPAT_PAD" ] && ! grep -q cellPadGetInfo2 "$INCLUDE/cell/pad/libpad.h" 2>/dev/null; then
 	EXTRA_INC="-include $COMPAT_PAD"
 fi
 

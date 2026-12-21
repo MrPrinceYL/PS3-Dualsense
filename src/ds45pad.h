@@ -15,6 +15,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <cell/pad.h>
 #include "report_queue.h"
 
 #define DS45PAD_VERSION "1.0.1-ps-usb-candidate"

@@ -88,10 +88,10 @@ void native_poll(void)
 	uint64_t mgr, arr;
 	int i;
 
-	if ((++s_tick & 255) == 0) {              /* a few seconds */
+	if ((++s_tick & 255) == 0)                /* a few seconds */
 		paired_save();
-		netemu_save();
-	}
+	netemu_save();                            /* a new link key at once: a reboot
+	                                             right after pairing must not lose it */
 	if (s_kps)                                /* also without VSH (PS2 emulator) */
 		return;
 	mgr = lv2_peek(HGM_MGR_PP);
@@ -183,6 +183,15 @@ void native_load_kernel(void)
 		return;
 	}
 	memcpy(s_tpl, img + DS5P_TPL_OFF, sizeof s_tpl);
+	{	/* pads whose link key we keep: ds5p re-pairs only the others */
+		static uint8_t keys[DS5P_KNOWN * 24];
+		uint64_t keyed[DS5P_KNOWN];
+		int k, nk = ds45_read_file(DS45_KEYS_FILE, (char *)keys, sizeof keys);
+		memset(keyed, 0, sizeof keyed);
+		for (k = 0; nk > 0 && k < nk / 24; k++)
+			memcpy(&keyed[k], keys + 24 * k, 8);
+		memcpy(img + DS5P_CTX_OFF + offsetof(struct ds5p_ctx, keyed), keyed, sizeof keyed);
+	}
 	/* the pads paired by cable before: the kernel keeps only their link key
 	 * across a reboot, ds5p puts their BT record back */
 	n = ds45_read_file(DS45_PAIRED_FILE, (char *)s_known, sizeof s_known);

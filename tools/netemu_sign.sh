@@ -7,8 +7,10 @@ set -e
 SCE="$1"; KEYS="$2"; IN="$3"; OUT="$4"
 cd "$SCE"
 rm -rf data && cp -r "$KEYS" data
-./scetool --sce-type=SELF --compress-data=TRUE --skip-sections=FALSE \
+./scetool --sce-type=SELF --compress-data=TRUE --skip-sections=TRUE \
   --key-revision=0 --self-type=LV2 --self-auth-id=1020000401000001 \
   --self-vendor-id=02000003 --self-app-version=0004007800000000 \
-  --self-fw-version=0004007800000000 --encrypt "$IN" "$OUT"
+  --self-fw-version=0004007800000000 \
+  --self-cap-flags=00000000000000000000000000000000000000000000007B0000000100000000 \
+  --encrypt "$IN" "$OUT"
 ./scetool --print-infos "$OUT" | head -40

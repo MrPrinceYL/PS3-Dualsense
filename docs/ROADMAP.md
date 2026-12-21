@@ -26,6 +26,7 @@ in Pad-Daten übersetzt, und dort ansetzen.
 | P3 | **Vibration** über denselben nativen Pad (`cellPadSetActDirect` → DualSense-Output-Report) | **erledigt** (`ds5k`) |
 | P4 | **Koppeln per USB-Kabel** wie beim DS3 (Kabel rein → gekoppelt), Port bleibt beim Einstecken | **erledigt** (`ds5p`: Kopplung, BT nach Neustart, Wecken per PS-Taste, Übergabe BT → USB auf demselben Port; Vibration und Bewegung per Kabel; am Kabel ausgeschaltet bzw. eingesteckt nur Laden mit orange pulsierender Lichtleiste, PS-Taste verbindet) |
 | P5 | **Lightbar / Player-LEDs** wie die DS3-LEDs; **PS-Menü (PS-Taste halten)** mit allen DS3-Optionen, Akkustand | **erledigt** (LEDs, Lightbar, Akku per ioctl 4 im DS3-Format, Menü-Flag `0x800` wie beim Move) |
+| P7 | **PS2-Spiele** (`ps2_netemu`): Bluetooth, PS-Taste, USB | **erledigt** (`tools/netemu_patch.py`); Vibration, LEDs, Akku im Emulator offen |
 | P6 | **Aufräumen:** alten LDD-Pfad entfernen, Konfiguration vereinfachen, README, Release | offen |
 
 ## P1: Vorgehen
@@ -162,3 +163,29 @@ nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slo
   stellt der Kernel keinen neuen Lesevorgang ein.
 - `ds5p` besitzt jetzt den Attach-Hook (LDD-Vtable `+0x60`), die Handover-Logik
   und das Aufwecken; sein Kontext liegt bei `0x1A80` (hinter dem Template).
+
+## P7: PS2-Spiele (`ps2_netemu`)
+
+- PS2-Spiele laufen in einer eigenen LPAR (`ps2_netemu`) mit einer Kopie des
+  LV2-HID/BT-Stacks, ohne VSH und ohne Plugin. Der Emulator wird deshalb als
+  Datei gepatcht (`tools/netemu_patch.py`) und neu signiert
+  (`tools/netemu_sign.sh`).
+- Der Emulator kennt nur die Pads aus `/tmp/game/ps2bootparam.dat` (VSH) und
+  nimmt nur DS3, Move, Navigation und ein Hori-Pad an. Der Patch meldet den
+  DualSense mit seinem BT-HID-Datensatz an und hängt die per Kabel
+  gekoppelten Pads aus `/dev_hdd0/tmp/ds5pads.bin` an.
+- Den Link-Key liefert `ds5p` bei jeder USB-Kopplung; das Plugin speichert ihn
+  in `ds5_keys.bin` und schreibt `ds5pads.bin`. Seit v3.1.0 sofort nach der
+  Kopplung (vorher erst nach einigen Sekunden: ein Neustart in diesem Fenster
+  hinterließ einen veralteten Schlüssel, BT im PS2-Spiel ging dann nicht).
+- PS-Taste: Wrapper um den Report-Eintrag (`FUN_10D45C`) setzt `dev+0x2DC`
+  wie der DS3-Treiber des Emulators.
+- Offen: Vibration, LEDs/Farbe, Akku. Dafür braucht der Emulator den langen
+  BT-Report `0x31` (78 Byte). Der BT-Empfangspuffer (TOC-Eintrag `0x74B580`,
+  `0x48` Byte) wird von allen BT-Funktionen geteilt; jede Vergrößerung
+  (statisch, im erweiterten BSS oder vom Allokator `FUN_B9848`) ließ BT
+  ausfallen oder die Konsole abstürzen, auch ohne aktive Hooks. Nächster
+  Schritt: Diagnose-Build mit Ablauf-Protokoll auf der Festplatte, erst dann
+  ein Fix. Ebenfalls geplant: Koppeln per Kabel im laufenden PS2-Spiel (der
+  Emulator hat eine Kopie des `pairing_manager`), mit Rückgabe des Schlüssels
+  an das Plugin.

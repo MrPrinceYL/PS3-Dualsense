@@ -50,8 +50,8 @@
 #define DS5K_OPD_HID_SEND    DS5K_K(0x318538)  /* FUN_D08EC(id, buf, len, cb, arg): USB out */
 
 /* ds5p: second payload (USB pairing, cable takeover), 8 KB like ds5k */
-#define DS5P_CTX_OFF   0x1B80   /* after the template; code must stay below DS5P_TPL_OFF */
-#define DS5P_TPL_OFF   0x1900   /* BT HID record template of the DualSense */
+#define DS5P_CTX_OFF   0x1C80   /* after the template; code must stay below DS5P_TPL_OFF */
+#define DS5P_TPL_OFF   0x1A00   /* BT HID record template of the DualSense */
 #define DS5P_NFIX      60       /* offsetof(struct ds5p_ctx, n_fix), for pstart.S */
 #define DS5P_TPL_SIZE  0x26E
 #define DS5P_KNOWN     8        /* USB-paired DualSense addresses kept across boots */
@@ -197,6 +197,7 @@ struct ds5p_ctx {
 	u64 k;              /* ds5k's context (trace) */
 	u64 key_mac;        /* out: last address registered over USB ... */
 	u8  key[16];        /* ... and its link key (the PS2 emulator needs it) */
+	u64 keyed[DS5P_KNOWN];   /* in: addresses whose key the plugin keeps */
 };
 
 #define DS5K_EN_EXT     1   /* switch to extended reports, translate them */

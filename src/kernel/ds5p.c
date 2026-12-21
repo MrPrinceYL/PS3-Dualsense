@@ -203,6 +203,10 @@ long ds5p_register(u64 addr, u64 cod, u64 name, u64 key, u64 base)
 		for (i = 0; i < 16; i++)
 			c->key[i] = ((const u8 *)key)[i];
 		c->key_mac = mac;            /* the plugin sees n_pair change */
+		for (i = 0; i < DS5P_KNOWN && c->keyed[i] && c->keyed[i] != mac; i++)
+			;
+		if (i < DS5P_KNOWN)
+			c->keyed[i] = mac;
 		put_record(mac, base);
 		for (i = 0; i < c->n_paired && c->paired[i] != mac; i++)
 			;
@@ -212,6 +216,24 @@ long ds5p_register(u64 addr, u64 cod, u64 name, u64 key, u64 base)
 	c->n_pair++;
 	c->last_pair_ret = (s32)r;
 	return (s32)r;
+}
+
+/* Pairing manager, DualSense paired with this host already: pair it again
+ * only if the plugin has no link key for it (from repair_thunk). */
+long ds5p_need_key(u64 obj, u64 base)
+{
+	struct ds5p_ctx *c = pctx_of(base);
+	u64 mac = 0;
+	int i;
+
+	for (i = 0; i < 6; i++)
+		mac = (mac << 8) | B8(obj, 0x48 + i);
+	if (!mac)
+		return 0;
+	for (i = 0; i < DS5P_KNOWN; i++)
+		if (c->keyed[i] == mac)
+			return 0;
+	return 1;
 }
 
 static u32 branch(u64 from, u64 to, int link)

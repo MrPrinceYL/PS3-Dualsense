@@ -35,6 +35,7 @@ DualSense, patched at run time by two small kernel payloads.
 | PS menu: battery level, Turn Off the Controller, Controller Settings | Yes, over Bluetooth and USB |
 | Rumble, Sixaxis motion, pressure-style triggers | Yes |
 | Player number on the controller | Player LEDs plus a lightbar colour per port (port 1 = blue) |
+| PS2 games (PS2 emulator): Bluetooth, PS button | Yes, with the patched emulator (below); rumble, LEDs and battery there are planned |
 
 Supported: DualSense (`054c:0ce6`). The DualSense Edge (`054c:0df2`) gets the
 input, rumble and motion handling but not the USB pairing. DualShock 4 and
@@ -59,6 +60,25 @@ other pads use the upstream virtual-pad modes.
 The plugin keeps the controllers paired over the cable in
 `/dev_hdd0/plugins/ds45pad/ds5_paired.bin`; the PS3 itself only remembers the
 link key, the plugin restores the rest on every boot.
+
+### PS2 games (optional)
+
+PS2 games run in their own emulator (`ps2_netemu`) without the plugin, so
+the emulator itself has to know the DualSense. Sony's emulator is not
+included; you patch your own copy:
+
+1. Decrypt `/dev_flash/ps2emu/ps2_netemu.self` (for example with RPCS3,
+   `--decrypt`) and keep the original as a backup.
+2. `python tools/netemu_patch.py ps2_netemu.elf ps2_netemu_ds5.elf`
+   (written for the 4.84 Rebug / Cobra 8.1 emulator; it checks every word it
+   patches).
+3. Sign it as the original: `tools/netemu_sign.sh` (scetool).
+4. Enable writing to dev_flash (webMAN `/dev_blind?1`) and replace
+   `/dev_blind/ps2emu/ps2_netemu.self`.
+
+The plugin hands the emulator the link keys of the pads paired over the
+cable (`/dev_hdd0/tmp/ds5pads.bin`). A DualSense paired before this version
+has to be plugged in once more.
 
 ### Recovery
 

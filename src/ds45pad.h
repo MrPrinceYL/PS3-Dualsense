@@ -28,6 +28,8 @@
 #define DS45_DIAG_FILE    "/dev_hdd0/tmp/ds45pad_diag.txt"
 #define DS45_BOOT_FILE    "/dev_hdd0/tmp/ds45pad_boot.txt"
 #define DS45_KERNEL_FILE  DS45_DIR "/ds5k.bin"
+#define DS45_PAIR_FILE    DS45_DIR "/ds5p.bin"
+#define DS45_PAIRED_FILE  DS45_DIR "/ds5_paired.bin"  /* BT addresses paired by cable */
 
 /* ------------------------------------------------------------------------ */
 /* libpad constants                                                          */

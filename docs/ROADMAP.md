@@ -24,7 +24,7 @@ in Pad-Daten übersetzt, und dort ansetzen.
 | P1 | **Ein Controller, nativ:** PS-Taste direkt am echten Pad, Port 1, kein virtueller Pad, keine Port-7-Zuweisung | **erledigt** (`MODE = NATIVE`) |
 | P2 | **Bewegungssteuerung (Sixaxis)** über denselben nativen Pad | Rohdaten getestet, im Spiel noch ungetestet (`ds5k`) |
 | P3 | **Vibration** über denselben nativen Pad (`cellPadSetActDirect` → DualSense-Output-Report) | **erledigt** (`ds5k`) |
-| P4 | **Koppeln per USB-Kabel** wie beim DS3 (Kabel rein → gekoppelt) | offen |
+| P4 | **Koppeln per USB-Kabel** wie beim DS3 (Kabel rein → gekoppelt), Port bleibt beim Einstecken | **erledigt** (`ds5p`: Kopplung, BT nach Neustart, Wecken per PS-Taste, Übergabe BT → USB auf demselben Port; Vibration und Bewegung per Kabel getestet) |
 | P5 | **Lightbar / Player-LEDs** zeigen die Spielernummer wie die DS3-LEDs; Akkustand im XMB | Player-LEDs + Lightbar-Farbe nach Port **erledigt**; Akku offen |
 | P6 | **Aufräumen:** alten LDD-Pfad entfernen, Konfiguration vereinfachen, README, Release | offen |
 
@@ -124,3 +124,18 @@ nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slo
 - Sensoren wie RPCS3: X = 512 − accX/72, Y = 512 − accY/72, Z = 512 + accZ/72,
   G = 512 − gyroY/12 (Messung: flach Y ≈ 400).
 - Port: Pad-Manager `**0x34B708 + 0x38`, ein Byte pro Port (`0x40 | HID-Index`).
+
+## P4: Befunde (USB-Kopplung, Kabel-Übergabe)
+
+- Kopplung: Der Pairing-Manager des Kernels schreibt per SET 0x0A (0x17 Bytes)
+  Host-Adresse und Link-Key; `ds5p` registriert danach Name, HID-Record und das
+  Weck-Flag `0x4008`. VSH stellt nach einem Neustart nur den Link-Key wieder her,
+  daher hält das Plugin die gekoppelten Adressen in `ds5_paired.bin` und `ds5p`
+  trägt Name/Record beim Laden wieder ein.
+- Port beim Einstecken: VSH bindet den Port an die Registrierung des Pads
+  (Handle + HGM-Index, `FUN_D4E9C`), nicht an die BT-Adresse. Der DS3-Treiber
+  des Kernels gibt beim Einstecken dem USB-Pad den Handle des BT-Pads
+  (`FUN_28BA00`). `ds5p` macht dasselbe im HID-Gamepad-Treiber: Es ersetzt den
+  Aufruf in `FUN_DBF34`, tauscht USB-Pad und BT-Zwilling im Index, übernimmt
+  Handle und Öffnen-Zähler (`FUN_D8ED4` startet die Reports) und trennt die
+  BT-Verbindung. Ergebnis: Port bleibt, Eingabe läuft direkt per USB.

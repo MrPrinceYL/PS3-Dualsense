@@ -20,6 +20,9 @@
 
 #include <stdint.h>
 #include <sys/syscall.h>
+#include <stddef.h>
+#include <string.h>
+#include <cell/cell_fs.h>
 
 #include "ds45pad.h"
 #include "kernel/ds5k.h"
@@ -73,13 +76,18 @@ static int is_sony_pad(uint64_t ids)
 	       pid == 0x05C4 || pid == 0x09CC;    /* DualShock 4 v1, v2        */
 }
 
+static void paired_save(void);
+
 void native_poll(void)
 {
+	static uint32_t s_tick;
 	static uint64_t s_dev[HGM_MAX_DEV];
 	static uint8_t  s_ps[HGM_MAX_DEV];
 	uint64_t mgr, arr;
 	int i;
 
+	if ((++s_tick & 255) == 0)                /* a few seconds */
+		paired_save();
 	mgr = lv2_peek(HGM_MGR_PP);
 	if (!is_kptr(mgr))
 		return;
@@ -126,6 +134,10 @@ void native_poll(void)
  * motion, rumble, player LEDs. Once per boot, and only when the HID gamepad
  * vtable still holds the 4.84 CEX originals - so a second plugin start, or
  * another kernel, loads nothing. */
+static uint64_t s_known[DS5P_KNOWN];   /* DS45_PAIRED_FILE */
+static int      s_nknown;
+static uint64_t s_pctx;                /* ds5p context in LV2, 0 = none */
+
 void native_load_kernel(void)
 {
 	static uint8_t img[DS5K_BIN_SIZE] __attribute__((aligned(16)));
@@ -154,4 +166,62 @@ void native_load_kernel(void)
 		ds45_boot_mark("ds5k_hooked");
 	else
 		ds45_boot_mark("ds5k_not_hooked");
+
+	/* second payload: USB pairing and cable takeover (needs ds5k first) */
+	n = ds45_read_file(DS45_PAIR_FILE, (char *)img, sizeof img);
+	if (n != (int)sizeof img) {
+		ds45_boot_mark("ds5p_no_file");
+		return;
+	}
+	/* the pads paired by cable before: the kernel keeps only their link key
+	 * across a reboot, ds5p puts their BT record back */
+	n = ds45_read_file(DS45_PAIRED_FILE, (char *)s_known, sizeof s_known);
+	s_nknown = n > 0 ? n / 8 : 0;
+	memcpy(img + DS5P_CTX_OFF + offsetof(struct ds5p_ctx, known), s_known, sizeof s_known);
+	r = run_payload(img, sizeof img, &residence);
+	ds45_boot_mark_hex("ds5p_ret", (uint32_t)r);
+	ds45_boot_mark_hex("ds5p_res_lo", (uint32_t)residence);
+	ds45_boot_mark_hex("ds5p_known", (uint32_t)s_nknown);
+	if (is_kptr(residence) && lv2_peek(residence + DS5P_CTX_OFF) == DS5P_MAGIC)
+		s_pctx = residence + DS5P_CTX_OFF;
+}
+
+/* Pads ds5p paired by cable this boot go into DS45_PAIRED_FILE (newest last,
+ * the oldest drops out when it is full). */
+static void paired_save(void)
+{
+	static uint32_t s_seen;
+	uint64_t mac;
+	uint32_t n;
+	int i, k, fd;
+	uint64_t written;
+
+	if (!s_pctx)
+		return;
+	n = (uint32_t)(lv2_peek(s_pctx + offsetof(struct ds5p_ctx, n_paired)) >> 32);
+	if (n > DS5P_KNOWN || n == s_seen)
+		return;
+	for (; s_seen < n; s_seen++) {
+		mac = lv2_peek(s_pctx + offsetof(struct ds5p_ctx, paired) + 8 * s_seen);
+		for (i = 0; i < s_nknown && s_known[i] != mac; i++)
+			;
+		if (i < s_nknown) {                     /* known: make it the newest */
+			for (k = i; k + 1 < s_nknown; k++)
+				s_known[k] = s_known[k + 1];
+			s_known[s_nknown - 1] = mac;
+			continue;
+		}
+		if (s_nknown == DS5P_KNOWN) {
+			for (k = 0; k + 1 < DS5P_KNOWN; k++)
+				s_known[k] = s_known[k + 1];
+			s_nknown--;
+		}
+		s_known[s_nknown++] = mac;
+	}
+	if (cellFsOpen(DS45_PAIRED_FILE, CELL_FS_O_WRONLY | CELL_FS_O_CREAT |
+	               CELL_FS_O_TRUNC, &fd, NULL, 0) == CELL_FS_SUCCEEDED) {
+		cellFsWrite(fd, s_known, (uint64_t)s_nknown * 8, &written);
+		cellFsClose(fd);
+		ds45_boot_mark_hex("ds5p_saved", (uint32_t)s_nknown);
+	}
 }

@@ -16,7 +16,7 @@
 #ifndef DS5K_H
 #define DS5K_H
 
-#define DS5K_CTX_OFF   0x1400   /* code must stay below this */
+#define DS5K_CTX_OFF   0x1C00   /* code must stay below this */
 #define DS5K_BIN_SIZE  0x2000   /* Cobra payloads above 8 KB froze the console */
 #define DS5K_MAGIC     0x4453354B484F4F4BULL /* "DS5KHOOK" */
 #define DS5K_SLOTS     4
@@ -47,6 +47,64 @@
 #define DS5K_RX_LI2          DS5K_K(0xF3590)   /* li r7,0x41 (read)   */
 #define DS5K_RX_LI3          DS5K_K(0xF3630)   /* li r7,0x41 (read)   */
 #define DS5K_RX_SIZE         0x50
+#define DS5K_OPD_HID_SEND    DS5K_K(0x318538)  /* FUN_D08EC(id, buf, len, cb, arg): USB out */
+
+/* ds5p: second payload (USB pairing, cable takeover), 8 KB like ds5k */
+#define DS5P_CTX_OFF   0x1400
+#define DS5P_TPL_OFF   0x1800   /* BT HID record template of the DualSense */
+#define DS5P_NFIX      60       /* offsetof(struct ds5p_ctx, n_fix), for pstart.S */
+#define DS5P_TPL_SIZE  0x26E
+#define DS5P_KNOWN     8        /* USB-paired DualSense addresses kept across boots */
+#define DS5P_NAME_OFF  0x10     /* name inside the record template */
+#define DS5P_MAGIC     0x445335504149524BULL /* "DS5PAIRK" */
+
+/* USB pairing: the kernel's pairing manager (HID LDD "pairing_manager",
+ * FUN_E3584) pairs the PS Move over USB: GET feature 0x04 (device and host
+ * BD_ADDR), SET feature 0x05 (host BD_ADDR + random link key, 0x17 bytes),
+ * then registers the device for BT (FUN_FB66C). The DualSense uses the same
+ * layout as features 0x09 / 0x0A (0x1B bytes). The payload lets 054C:0CE6
+ * through the matcher, swaps report ids and length for it, and registers it
+ * with its BT HID record (the USB descriptor would replace it otherwise).
+ * Every patched word is checked first; all or nothing. */
+#define DS5K_PM_MATCH_BNE    DS5K_K(0xE2F5C)   /* bne cr7,0xE2EE8  -> beq cr7,0xE2F1C */
+#define DS5K_PM_MATCH_B      DS5K_K(0xE2F60)   /* b 0xE2F1C        -> b match_thunk */
+#define DS5K_PM_GETID        DS5K_K(0xE48B4)   /* li r0,4          -> bl getid_thunk */
+#define DS5K_PM_SETID        DS5K_K(0xE4AD4)   /* li r0,5          -> bl setid_thunk */
+#define DS5K_PM_DONE         DS5K_K(0xE4DD4)   /* b FUN_E3D00      -> b done_thunk (SET status gate) */
+#define DS5K_BT_SETREC       DS5K_K(0xEF374)   /* bl FUN_F07F8 (VSH registers a device) -> bl rec_stub */
+#define DS5K_PM_REGISTER     DS5K_K(0xE3E28)   /* bl FUN_FB66C     -> bl reg_stub */
+#define DS5K_PM_TABLE_P      DS5K_K(0x34BEC0)  /* TOC entry: 8 x {u32, s32 id, obj} */
+#define DS5K_OPD_HGM_GET     DS5K_K(0x319AC8)  /* FUN_DB5A0(): HID gamepad manager */
+#define DS5K_OPD_HGM_DISCONNECT DS5K_K(0x319B28) /* FUN_DB9CC(mgr, id): drop BT link */
+#define DS5K_LDD_VTABLE      DS5K_K(0x356E10)  /* HID gamepad LDD class */
+#define DS5K_LDD_VT_ATTACH   0x60
+#define DS5K_OPD_ATTACH      DS5K_K(0x319AF8)  /* FUN_DB690(ldd, hid_id): new HID gamepad */
+#define DS5K_OPD_HID_INFO    DS5K_K(0x318640)  /* FUN_D1280(hid_id, info[56]): VID +14, PID +16 */
+#define DS5K_OPD_TIMER       DS5K_K(0x3180E8)  /* FUN_CDABC(usec, opd, arg): one-shot, opd(arg) */
+#define DS5K_HGM_REG_CALL    DS5K_K(0xDC04C)   /* bl FUN_D4E9C in FUN_DBF34 */
+#define DS5K_HGM_REG_WORD    0x4BFF8E51U
+#define DS5K_OPD_HGM_OPEN    DS5K_K(0x3198D0)  /* FUN_D8ED4(dev): open, first one starts reports */
+#define DS5K_OPD_HGM_REG     DS5K_K(0x319078)  /* FUN_D4E9C(ldd, type, idx, info) */
+#define DS5K_HGM_COUNT_P     DS5K_K(0x34BCE8)  /* TOC entry: registered HID gamepads */
+#define DS5K_OPD_HID_REF     DS5K_K(0x318628)  /* FUN_D11C4(id) */
+#define DS5K_OPD_BT_DROP     DS5K_K(0x31D668)  /* FUN_FCB88(conn, 1): drop BT link */
+#define DS5K_USB_BACKEND     DS5K_K(0x356310)  /* vtable of a USB HID transport backend */
+#define DEFER_US             20000
+#define DEFER_ROUNDS         75                /* 1.5 s at most */
+#define DS5K_OPD_PM_FLAGS    DS5K_K(0x31AD70)  /* FUN_E59BC(vid, pid, f1, f2) */
+#define DS5K_OPD_LOCK        DS5K_K(0x512410)  /* FUN_135CC(mutex, 0) */
+#define DS5K_OPD_UNLOCK      DS5K_K(0x306160)  /* FUN_1D298(mutex) */
+#define DS5K_OPD_BT_KEY      DS5K_K(0x31BF70)  /* FUN_F0708(keys, &addr, cod, key) */
+#define DS5K_OPD_BT_NAME     DS5K_K(0x31CFA8)  /* FUN_F8DB0(db, &addr, name, cod) */
+#define DS5K_OPD_BT_RECORD   DS5K_K(0x31D080)  /* FUN_F9D24(db, &addr, record) */
+#define DS5K_OPD_BT_DEVINFO  DS5K_K(0x31F750)  /* FUN_1107F8(addr, flags, key): link key table flags */
+#define DS5K_OPD_BT_GETNAME  DS5K_K(0x31D590)  /* FUN_FC4A8(addr, &cod, name[0x33]): record DB name */
+#define DS5K_OPD_BT_SETREC   DS5K_K(0x31BF88)  /* FUN_F07F8(0, k, record, 0, cod): as VSH registers */
+#define DS5K_BT_READY_P      DS5K_K(0x34C650)  /* TOC entry: &byte, BT database set up (FUN_F0C98) */
+#define DS5K_BT_WAKE         0x4008            /* as FUN_F07F8 for a wake-capable HID record: in the standby event filter */
+#define DS5K_BTDB_MUTEX_PP   DS5K_K(0x34CA10)  /* TOC entry: &mutex */
+#define DS5K_BTKEYS_P        DS5K_K(0x34CA18)  /* TOC entry: link key store */
+#define DS5K_BTDB_P          DS5K_K(0x34CA20)  /* TOC entry: HID record store */
 
 #ifndef __ASSEMBLER__
 typedef unsigned char u8;
@@ -72,7 +130,12 @@ struct ds5k_slot {
 	u8  pending;        /* output report wanted */
 	u8  battery;        /* status byte: low nibble level 0..10, high nibble state */
 	u8  port;           /* system port 1..7, 0 = none (player LEDs) */
-	u8  pad[5];
+	u8  usb;            /* connected by cable */
+	u8  port_tick;
+	u8  took;           /* USB: BT twin handled */
+	u8  led_port;       /* port the LEDs show (sent), resent only on a change */
+	u8  plug;           /* status byte 2: 1 headphone, 2 mic, 8 USB data, 0x10 USB power */
+	s32 id;             /* HID id: a new connection reusing the object resets the slot */
 	u64 bdaddr;         /* BT address, 0 = not resolved */
 	u8  out[80];        /* A2 + output report (kept until the next send) */
 };
@@ -94,8 +157,29 @@ struct ds5k_ctx {
 	u32 n_report, n_conv, n_send, n_read;
 	s32 last_send_ret;
 	u32 rx_ok;          /* receive buffer enlarged: extended mode allowed */
+	u32 pad1;
+	u64 takeover;       /* set by ds5p: cable handover installed, 0 = none */
+	u64 opd_attach[3], opd_defer[3];
+	u64 attach_obj;     /* HID gamepad LDD object of a held-back USB attach */
+	u32 defer_left;     /* timer rounds left to learn the pad's BT address */
+	u32 n_defer;        /* unused */
 	struct ds5k_slot slot[DS5K_SLOTS];
 	u8  rxbuf[0x60] __attribute__((aligned(16)));
+};
+
+struct ds5p_ctx {
+	u64 magic;
+	u64 base;
+	u64 opd_takeover[3]; /* unused */
+	u32 pair_ok;        /* USB pairing patches installed */
+	u32 n_pair;         /* USB pairings registered */
+	s32 last_pair_ret;
+	u32 n_takeover;     /* cable handovers: USB pad took the BT pad's registration */
+	u32 have_ds5k;      /* ds5k found, handover hook installed */
+	u32 n_fix;          /* DualSense BT records put back (boot list, VSH) */
+	u64 known[DS5P_KNOWN];   /* in: USB-paired BT addresses, the plugin's file */
+	u64 paired[DS5P_KNOWN];  /* out: addresses paired this boot, for that file */
+	u32 n_paired;
 };
 
 #define DS5K_EN_EXT     1   /* switch to extended reports, translate them */

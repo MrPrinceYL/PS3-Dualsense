@@ -1,0 +1,225 @@
+/*
+ * ds5p payload (LV2 4.84 CEX, loaded by Cobra 0x6CE1 after ds5k): USB
+ * pairing of the DualSense through the kernel's pairing manager, and the
+ * DS3-like cable handover. See ds5k.h ("USB pairing").
+ */
+#include "kcommon.h"
+
+static inline struct ds5p_ctx *pctx_of(u64 base)
+{
+	return (struct ds5p_ctx *)(base + DS5P_CTX_OFF);
+}
+
+/* BT address of a DualSense on USB, as the pairing manager read it (feature
+ * 0x09). Its HID id differs from the gamepad's; both share the transport. */
+static u64 usb_bdaddr(s32 id)
+{
+	u64 t = hid_transport(id), tbl = U64(DS5K_PM_TABLE_P, 0), o, mac = 0;
+	int i, k;
+
+	if (!t || !tbl)
+		return 0;
+	for (i = 0; i < 8; i++) {
+		o = U64(tbl, 16 * i + 8);
+		if (!o || B8(o, 8) != 0 || U16(o, 0x12) != 0x0CE6)
+			continue;
+		if (U64(hid_transport(S32(o, 0xC)), 0xC0) != U64(t, 0xC0))
+			continue;
+		for (k = 0; k < 6; k++)
+			mac = (mac << 8) | B8(o, 0x48 + k);
+		return mac;
+	}
+	return 0;
+}
+
+/* Replaces "bl FUN_D4E9C" in FUN_DBF34: registration of a HID gamepad with
+ * the system. VSH binds the port to that registration (handle + index); the
+ * kernel's DS3 driver keeps the port on a cable plug by giving the USB pad
+ * the BT pad's handle (FUN_28BA00). Same here: a USB DualSense whose BT twin
+ * is registered takes the twin's index and handle, the twin's BT link drops.
+ * Called with the LDD lock held. */
+long ds5p_handover(u64 ldd, u64 type, s64 idx, u64 info, u64 base)
+{
+	u64 act = U64(ldd, 0x68), pool = U64(ldd, 0x60), reg = U64(ldd, 0x70);
+	u32 n = *(volatile u32 *)(ldd + 0x40), b;
+	int u = (signed char)idx;
+	u64 dev = (u >= 0 && (u32)u < n) ? U64(act, 8 * u) : 0, t, mac, be;
+	volatile u32 *cnt;
+	u32 opens;
+
+	if (!dev || U16(dev, 0x2A) != 0x054C || U16(dev, 0x2C) != 0x0CE6 ||
+	    !(t = hid_transport(S32(dev, DEV_ID))) || !U64(t, 0xC0) ||
+	    !(be = U64(U64(t, 0xC0), 0x40)) || U64(be, 0) != DS5K_USB_BACKEND ||
+	    !(mac = usb_bdaddr(S32(dev, DEV_ID))))
+		goto normal;
+	for (b = 0; b < n; b++) {
+		t = U64(act, 8 * b);
+		if (!t || t == dev || U16(t, 0x2A) != 0x054C || U16(t, 0x2C) != 0x0CE6 ||
+		    B8(t, 0x20) != 2 || B8(t, 0x54) || !B8(t, 0x15) || !U64(reg, 8 * b) ||
+		    resolve_bdaddr(S32(t, DEV_ID)) != mac)
+			continue;
+		U64(act, 8 * b) = dev;       /* pool[i] == act[i] (FUN_D4C3C) */
+		U64(act, 8 * u) = t;
+		U64(pool, 8 * b) = dev;
+		U64(pool, 8 * u) = t;
+		B8(dev, 0x14) = (u8)b;
+		B8(t, 0x14) = (u8)u;
+		B8(t, 0x15) = 0;             /* twin: no unregister on its detach */
+		B8(t, 0x54) = 1;
+		/* VSH opened the twin, not this pad: open it (starts its reports)
+		 * and move the open count over, VSH's close lands here */
+		if ((opens = *(volatile u32 *)(t + 0x10)) != 0) {
+			CALL3(DS5K_OPD_HGM_OPEN, dev, 0, 0);  /* not open yet */
+			*(volatile u32 *)(dev + 0x10) = opens;
+			*(volatile u32 *)(t + 0x10) = 0;
+		}
+		cnt = (volatile u32 *)U64(DS5K_HGM_COUNT_P, 0);
+		if (*cnt)
+			(*cnt)--;                /* FUN_DBF34 counted the pad again */
+		sync();
+		CALL3(DS5K_OPD_BT_DROP, CALL3(DS5K_OPD_HID_REF, (u64)S32(t, DEV_ID), 0, 0), 1, 0);
+		pctx_of(base)->n_takeover++;
+		return 0;
+	}
+normal:
+	return CALL4(DS5K_OPD_HGM_REG, ldd, type, (u64)idx, info);
+}
+
+static void mac_key(u64 mac, u8 *k)
+{
+	k[0] = 0;
+	k[1] = (u8)(mac >> 16); k[2] = (u8)(mac >> 8); k[3] = (u8)mac;
+	k[4] = (u8)(mac >> 24); k[5] = 0;
+	k[6] = (u8)(mac >> 40); k[7] = (u8)(mac >> 32);
+}
+
+/* Name, HID record and wake flag of a DualSense paired over USB. The kernel
+ * keeps only the link key across a reboot (VSH restores it); without the
+ * record the BT pad never attaches. */
+static void put_record(u64 mac, u64 base)
+{
+	u64 mtx = U64(U64(DS5K_BTDB_MUTEX_PP, 0), 0);
+	u64 db = U64(DS5K_BTDB_P, 0);
+	u8 k[8] __attribute__((aligned(8)));
+
+	mac_key(mac, k);
+	CALL3(DS5K_OPD_LOCK, mtx, 0, 0);
+	CALL4(DS5K_OPD_BT_NAME, db, (u64)k, base + DS5P_TPL_OFF + DS5P_NAME_OFF, 0x002508);
+	CALL3(DS5K_OPD_BT_RECORD, db, (u64)k, base + DS5P_TPL_OFF);
+	CALL3(DS5K_OPD_UNLOCK, mtx, 0, 0);
+	/* like a pad registered in the settings: the PS button wakes the
+	 * console (FUN_11215C puts 0x4000 devices in the standby filter) */
+	CALL3(DS5K_OPD_BT_DEVINFO, mac, DS5K_BT_WAKE, 0);
+}
+
+/* Pairing manager, DualSense registered over USB (see ds5k.h): link key
+ * and name as FUN_FB66C stores them, record from the BT template. */
+long ds5p_register(u64 addr, u64 cod, u64 name, u64 key, u64 base)
+{
+	struct ds5p_ctx *c = pctx_of(base);
+	const u8 *a = (const u8 *)addr;
+	u64 mtx = U64(U64(DS5K_BTDB_MUTEX_PP, 0), 0);
+	u8 k[8] __attribute__((aligned(8)));
+	u64 mac;
+	long r;
+	u32 i;
+
+	(void)name;
+	if (!a || !key)
+		return 0xFFFFFFFF80010002LL;
+	mac = ((u64)a[0] << 40) | ((u64)a[1] << 32) | ((u64)a[2] << 24) |
+	      ((u64)a[3] << 16) | ((u64)a[4] << 8) | a[5];
+	mac_key(mac, k);
+	CALL3(DS5K_OPD_LOCK, mtx, 0, 0);
+	r = CALL4(DS5K_OPD_BT_KEY, U64(DS5K_BTKEYS_P, 0), (u64)k, cod, key);
+	CALL3(DS5K_OPD_UNLOCK, mtx, 0, 0);
+	if (r == 0) {
+		put_record(mac, base);
+		for (i = 0; i < c->n_paired && c->paired[i] != mac; i++)
+			;
+		if (i == c->n_paired && i < DS5P_KNOWN)
+			c->paired[c->n_paired++] = mac;   /* the plugin saves it */
+	}
+	c->n_pair++;
+	c->last_pair_ret = (s32)r;
+	return (s32)r;
+}
+
+static u32 branch(u64 from, u64 to, int link)
+{
+	s64 d = (s64)(to - from);
+
+	if (d >= 0x2000000 || d < -0x2000000)
+		return 0;
+	return 0x48000000U | ((u32)d & 0x03FFFFFCU) | (link ? 1 : 0);
+}
+
+static int install_pairing(u64 base, u64 *stubs)
+{
+	u32 w_match = branch(DS5K_PM_MATCH_B, base + stubs[3], 0);
+	u32 w_getid = branch(DS5K_PM_GETID, base + stubs[4], 1);
+	u32 w_setid = branch(DS5K_PM_SETID, base + stubs[5], 1);
+	u32 w_done = branch(DS5K_PM_DONE, base + stubs[6], 0);
+	u32 w_reg = branch(DS5K_PM_REGISTER, base + stubs[7], 1);
+	u32 w_rec = branch(DS5K_BT_SETREC, base + stubs[9], 1);
+	const u8 *t = (const u8 *)(base + DS5P_TPL_OFF);
+
+	if (!w_match || !w_getid || !w_setid || !w_done || !w_reg || !w_rec ||
+	    t[0] != 1 || t[2] != 0x05 || t[3] != 0x4C || t[4] != 0x0C || t[5] != 0xE6 ||
+	    *(volatile u32 *)DS5K_PM_MATCH_BNE != 0x409EFF8CU ||
+	    *(volatile u32 *)DS5K_PM_MATCH_B != 0x4BFFFFBCU ||
+	    *(volatile u32 *)DS5K_PM_GETID != 0x38000004U ||
+	    *(volatile u32 *)DS5K_PM_SETID != 0x38000005U ||
+	    *(volatile u32 *)DS5K_PM_DONE != 0x4BFFEF2CU ||
+	    *(volatile u32 *)DS5K_PM_REGISTER != 0x48017845U ||
+	    *(volatile u32 *)DS5K_BT_SETREC != 0x48001485U)
+		return 0;
+	/* FUN_E3D00 waits until VSH has given flags for a VID/PID: give ours
+	 * (FUN_E5AB4: f8, f9, as VSH gives the motion controller) */
+	CALL4(DS5K_OPD_PM_FLAGS, 0x054C, 0x0CE6, 1, 1);   /* as the Move: f9 = wake-capable record */
+	patch32(DS5K_PM_GETID, w_getid);
+	patch32(DS5K_PM_SETID, w_setid);
+	patch32(DS5K_PM_DONE, w_done);
+	patch32(DS5K_PM_REGISTER, w_reg);
+	patch32(DS5K_BT_SETREC, w_rec);
+	patch32(DS5K_PM_MATCH_B, w_match);
+	patch32(DS5K_PM_MATCH_BNE, 0x419EFFC0U);      /* beq cr7,0xE2F1C */
+	return 1;
+}
+
+
+long pair_entry(u64 base, u64 *stubs)
+{
+	_Static_assert(__builtin_offsetof(struct ds5p_ctx, n_fix) == DS5P_NFIX, "DS5P_NFIX");
+	_Static_assert(DS5P_CTX_OFF + sizeof(struct ds5p_ctx) <= DS5P_TPL_OFF, "ctx overlaps template");
+	struct ds5p_ctx *c = pctx_of(base);
+	struct ds5k_ctx *k;
+	u64 opd;
+
+	if (c->magic == DS5P_MAGIC)
+		return -1;              /* known[] may be filled in; the rest is zero */
+	c->magic = DS5P_MAGIC;
+	c->base = base;
+	c->pair_ok = install_pairing(base, stubs);
+	if (c->pair_ok && B8(U64(DS5K_BT_READY_P, 0), 0)) {
+		int i;
+		for (i = 0; i < DS5P_KNOWN; i++)
+			if (c->known[i]) {
+				put_record(c->known[i], base);
+				c->n_fix++;
+			}
+	}
+	/* ds5k's context: its report OPD sits in the HID gamepad vtable */
+	opd = U64(DS5K_VTABLE, DS5K_VT_REPORT);
+	k = (struct ds5k_ctx *)(opd - __builtin_offsetof(struct ds5k_ctx, opd_report));
+	if (opd != DS5K_OPD_REPORT && k->magic == DS5K_MAGIC &&
+	    *(volatile u32 *)DS5K_HGM_REG_CALL == DS5K_HGM_REG_WORD) {
+		u32 w = branch(DS5K_HGM_REG_CALL, base + stubs[8], 1);
+		if (w) {
+			patch32(DS5K_HGM_REG_CALL, w);
+			k->takeover = 1;
+			c->have_ds5k = 1;
+		}
+	}
+	return c->pair_ok ? 0 : 1;
+}

@@ -33,7 +33,10 @@ _start:
 	STUB report_stub, 7, ds5k_report	/* report(dev, buf, len, flag, base) */
 	STUB read_stub, 6, ds5k_read		/* read(dev, buf, size, base) */
 	STUB ioctl_stub, 8, ds5k_ioctl		/* ioctl(dev, cmd, a, b, c, base) */
+	STUB attach_stub, 5, ds5k_attach	/* attach(ldd, hid_id, base) */
+	STUB defer_stub, 4, ds5k_defer		/* timer: defer(hid_id, base) */
 
 	.balign 8
 stub_table:	/* offsets from _start, read by payload_entry */
 	.quad report_stub-_start, read_stub-_start, ioctl_stub-_start
+	.quad attach_stub-_start, defer_stub-_start

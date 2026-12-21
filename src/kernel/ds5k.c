@@ -4,55 +4,11 @@
  * No TOC use: no globals, no literals, kernel calls through OPD addresses.
  * r2 is the kernel TOC in every hook (our OPDs carry it).
  */
-#include "ds5k.h"
-
-typedef long (*fn3)(u64, u64, u64);
-typedef long (*fn4)(u64, u64, u64, u64);
-typedef long (*fn5)(u64, u64, u64, u64, u64);
-typedef long (*fn6)(u64, u64, u64, u64, u64, u64);
-
-#define CALL3(o, a, b, c)          ((fn3)(o))((u64)(a), (u64)(b), (u64)(c))
-#define CALL4(o, a, b, c, d)       ((fn4)(o))((u64)(a), (u64)(b), (u64)(c), (u64)(d))
-#define CALL5(o, a, b, c, d, e)    ((fn5)(o))((u64)(a), (u64)(b), (u64)(c), (u64)(d), (u64)(e))
-#define CALL6(o, a, b, c, d, e, f) ((fn6)(o))((u64)(a), (u64)(b), (u64)(c), (u64)(d), (u64)(e), (u64)(f))
-
-#define B8(p, o)  (*(volatile u8 *)((u64)(p) + (o)))
-#define U16(p, o) (*(volatile u16 *)((u64)(p) + (o)))
-#define S32(p, o) (*(volatile s32 *)((u64)(p) + (o)))
-#define U64(p, o) (*(volatile u64 *)((u64)(p) + (o)))
-
-#define TB_PER_MS   79800ULL          /* timebase 79.8 MHz */
-#define SEND_GAP_MS 10
-#define INIT_GAP_MS 1000
-#define OUT_LEN     78                /* 0x31: id, seq, tag, 47 common, 24 pad, crc */
-
-/* device object (FUN_DA7BC and friends) */
-#define DEV_ID      0x18   /* s32 HID device id for FUN_D06D4 */
-#define DEV_VID     0x2A
-#define DEV_PID     0x2C
-#define DEV_CAP68   0x6B   /* bit 0x10, 0x20: use the +0x70 capability bits */
-#define DEV_CAP70   0x70   /* 1 press, 2 sensor, 8 actuator */
-#define DEV_NEWDATA 0xD1
-#define DEV_RUMBLE  0x310  /* set by ioctl 0xB, cleared by us */
-#define DEV_RUMBLE_OK 0x311
-#define DEV_KOUT_OK 0x312  /* kernel's own (foreign-format) rumble sender: keep 0 */
-#define DEV_MOTORS  0x357  /* small, large */
+#include "kcommon.h"
 
 static inline struct ds5k_ctx *ctx_of(u64 base)
 {
 	return (struct ds5k_ctx *)(base + DS5K_CTX_OFF);
-}
-
-static inline u64 timebase(void)
-{
-	u64 tb;
-	__asm__ volatile("mftb %0" : "=r"(tb));
-	return tb;
-}
-
-static inline void sync(void)
-{
-	__asm__ volatile("sync" ::: "memory");
 }
 
 static int is_ds(u64 dev)
@@ -71,8 +27,14 @@ static struct ds5k_slot *slot_of(struct ds5k_ctx *c, u64 dev, int create)
 	int i;
 
 	for (i = 0; i < DS5K_SLOTS; i++) {
-		if (c->slot[i].dev == dev)
-			return &c->slot[i];
+		if (c->slot[i].dev == dev) {
+			if (c->slot[i].id == S32(dev, DEV_ID))
+				return &c->slot[i];
+			if (!create)
+				return 0;
+			free = &c->slot[i];          /* object reused by a new connection */
+			goto reset;
+		}
 		if (!c->slot[i].dev && !free)
 			free = &c->slot[i];
 	}
@@ -84,9 +46,11 @@ static struct ds5k_slot *slot_of(struct ds5k_ctx *c, u64 dev, int create)
 			if (c->slot[i].seen_tb < free->seen_tb)
 				free = &c->slot[i];
 	}
+reset:
 	for (i = 0; i < (int)sizeof *free; i++)
 		((u8 *)free)[i] = 0;
 	free->dev = dev;
+	free->id = S32(dev, DEV_ID);
 	return free;
 }
 
@@ -102,60 +66,15 @@ static u32 crc32(u32 crc, const u8 *p, int n)
 	return crc;
 }
 
-/* BT address of the HID device with this id: HID transport list (as
- * FUN_CE988 walks it, without taking a reference) -> transport -> BT backend
- * -> link (FUN_FA52C, as the kernel's own send path does). */
-static u64 resolve_bdaddr(s32 id)
-{
-	u64 o, b, e, ent, lb, le, t, be, link = 0;
-
-	o = U64(U64(DS5K_HIDLIST_PP, 0), 0);
-	if (!o)
-		return 0;
-	b = U64(o, 0x20);
-	e = U64(o, 0x28);
-	for (; b && b < e; b += 8) {
-		ent = U64(b, 0);
-		lb = U64(ent, 0x38);
-		le = U64(ent, 0x40);
-		for (; lb && lb < le; lb += 8) {
-			t = U64(U64(lb, 0), 0x10);
-			if (!t || S32(t, 0xD0) != id)
-				continue;
-			if (!U64(t, 0xC0))
-				return 0;
-			be = U64(U64(t, 0xC0), 0x40);
-			if (!be || CALL3(DS5K_OPD_BT_LINK, be, (u64)&link, 0) || !link)
-				return 0;
-			link = U64(link, 8);
-			if (!link)
-				return 0;
-			return ((u64)U16(link, 0xE) << 32) | ((u64)B8(link, 0xC) << 24) |
-			       (*(volatile u32 *)(link + 8) & 0xFFFFFFU);
-		}
-	}
-	return 0;
-}
-
 /* System port (1..7) the pad manager gave this HID gamepad, 0 = none */
 static u8 port_of(u64 dev)
 {
-	u64 hgm, arr, pm;
-	int i, p;
+	u64 pm = U64(U64(DS5K_PADMGR_PP, 0), 0);
+	int i = hgm_index(dev), p;
 
-	hgm = U64(U64(DS5K_HGM_PP, 0), 0);
-	pm = U64(U64(DS5K_PADMGR_PP, 0), 0);
-	if (!hgm || !pm)
-		return 0;
-	arr = U64(hgm, 0x60);
-	for (i = 0; arr && i < 16; i++) {
-		if (U64(arr, 8 * i) != dev)
-			continue;
-		for (p = 0; p < 7; p++)
-			if (B8(pm, DS5K_PADMGR_PORTS + p) == (u8)(0x40 | i))
-				return (u8)(p + 1);
-		return 0;
-	}
+	for (p = 0; pm && i >= 0 && p < 7; p++)
+		if (B8(pm, DS5K_PADMGR_PORTS + p) == (u8)(0x40 | i))
+			return (u8)(p + 1);
 	return 0;
 }
 
@@ -172,6 +91,18 @@ static u8 player_leds(int port)
 	return 0;
 }
 
+static u32 lightbar_rgb(int port)
+{
+	if (port == 1) return 0x0000FF;
+	if (port == 2) return 0xFF0000;
+	if (port == 3) return 0x00FF00;
+	if (port == 4) return 0xFF00FF;
+	if (port == 5) return 0xFF8000;
+	if (port == 6) return 0x00FFFF;
+	if (port == 7) return 0xFFFFFF;
+	return 0;
+}
+
 /* Build and send output report 0x31. init: also release the lightbar from the
  * pairing animation. The first valid 0x31 also switches the controller to
  * extended input reports. */
@@ -180,37 +111,44 @@ static void send_output(struct ds5k_ctx *c, struct ds5k_slot *s, u64 dev, int in
 	u8 *o = s->out + 1, *m;
 	u32 crc;
 	long r;
-	int i;
+	int i, leds = (c->enable & DS5K_EN_LEDS) && (init || s->port != s->led_port);
 
-	for (i = 0; i < OUT_LEN; i++)
-		o[i] = 0;
-	o[0] = 0x31;
-	o[1] = (u8)(s->seq << 4);
-	o[2] = 0x10;
-	s->seq = (u8)((s->seq + 1) & 15);
-	m = o + 3;                                   /* common part */
+	for (i = 0; i < OUT_LEN + 1; i++)
+		s->out[i] = 0;
+	if (s->usb) {
+		o = s->out;                          /* USB: report 0x02 = id + common */
+		o[0] = 0x02;
+		m = o + 1;
+	} else {
+		o[0] = 0x31;
+		o[1] = (u8)(s->seq << 4);
+		o[2] = 0x10;
+		s->seq = (u8)((s->seq + 1) & 15);
+		m = o + 3;                           /* common part */
+	}
 	if (c->enable & DS5K_EN_RUMBLE) {
 		m[0] = 0x03;                         /* compatible vibration, haptics select */
 		m[2] = s->small ? c->rumble_small : 0;   /* right: high frequency */
 		m[3] = s->large;                     /* left: low frequency */
 	}
-	if (c->enable & DS5K_EN_LEDS) {
+	if (leds) {      /* only when they change: each update fades them in again */
 		m[1] = 0x14;                         /* lightbar, player indicator */
 		m[43] = player_leds(s->port);
 		{	/* lightbar colour per port, port 1 = DualSense default blue */
-			static const u8 rgb[8][3] = {
-				{0x00, 0x00, 0x00}, {0x00, 0x00, 0xFF}, {0xFF, 0x00, 0x00},
-				{0x00, 0xFF, 0x00}, {0xFF, 0x00, 0xFF}, {0xFF, 0x80, 0x00},
-				{0x00, 0xFF, 0xFF}, {0xFF, 0xFF, 0xFF} };
-			int p = s->port < 8 ? s->port : 0;
-			m[44] = rgb[p][0];
-			m[45] = rgb[p][1];
-			m[46] = rgb[p][2];
+			u32 rgb = lightbar_rgb(s->port);
+			m[44] = (u8)(rgb >> 16);
+			m[45] = (u8)(rgb >> 8);
+			m[46] = (u8)rgb;
 		}
 		if (init) {
 			m[38] = 0x02;                /* lightbar setup control */
 			m[41] = 0x02;                /* light out (end pairing animation) */
 		}
+	}
+	if (s->usb) {
+		sync();
+		r = CALL5(DS5K_OPD_HID_SEND, S32(dev, DEV_ID), s->out, 48, 0, 0);
+		goto sent;
 	}
 	s->out[0] = 0xA2;                             /* BT HID header: DATA | OUTPUT */
 	crc = ~crc32(0xFFFFFFFFU, s->out, OUT_LEN - 3);
@@ -229,17 +167,44 @@ static void send_output(struct ds5k_ctx *c, struct ds5k_slot *s, u64 dev, int in
 		r = CALL5(DS5K_OPD_L2CAP_SEND, s->bdaddr, 0, 2, s->out, OUT_LEN + 1);
 	else
 		r = -1;
+sent:
 	c->last_send_ret = (s32)r;
 	c->n_send++;
 	s->last_send_tb = timebase();
 	s->sent_small = s->small;
 	s->sent_large = s->large;
-	s->pending = 0;
+	s->pending = r < 0;                  /* failed: try again after the gap */
+	if (leds && r >= 0)
+		s->led_port = s->port;
 }
 
 static inline s16 le16(const u8 *p)
 {
 	return (s16)(p[0] | (p[1] << 8));
+}
+
+/* extras of a USB-layout input report (e = after the report id / BT header) */
+static void capture(struct ds5k_slot *s, const u8 *e)
+{
+	s->l2 = e[4];
+	s->r2 = e[5];
+	s->gyro[0] = le16(e + 15); s->gyro[1] = le16(e + 17); s->gyro[2] = le16(e + 19);
+	s->acc[0]  = le16(e + 21); s->acc[1]  = le16(e + 23); s->acc[2]  = le16(e + 25);
+	s->battery = e[52];
+}
+
+static void update_port(struct ds5k_ctx *c, struct ds5k_slot *s, u64 dev)
+{
+	u8 port;
+
+	if (++s->port_tick & 63 && s->port)          /* port changes: ~4 Hz */
+		return;
+	port = port_of(dev);
+	if (port != s->port) {
+		s->port = port;
+		s->pending = 1;
+	}
+	(void)c;
 }
 
 long ds5k_report(u64 dev, u8 *buf, u64 len, u64 flag, u64 base)
@@ -270,6 +235,26 @@ long ds5k_report(u64 dev, u8 *buf, u64 len, u64 flag, u64 base)
 	}
 	B8(dev, DEV_KOUT_OK) = 0;
 
+	/* USB report 0x01 (64 bytes): the kernel decodes it with the USB
+	 * descriptor; keep the extras and pass it on unchanged */
+	if (buf[0] == 0x01 && len >= 64) {
+		if (!s->usb) {
+			s->usb = 1;
+			s->pending = 1;
+		}
+		capture(s, buf + 1);
+		update_port(c, s, dev);
+		if (s->pending && now - s->last_send_tb > SEND_GAP_MS * TB_PER_MS) {
+			send_output(c, s, dev, !s->ext);  /* first one: lightbar setup */
+			if (!s->pending)
+				s->ext = 1;
+		}
+		r = CALL4(c->orig_report, dev, buf, len, flag);
+		if (c->enable & DS5K_EN_MOTION)
+			B8(dev, DEV_NEWDATA) = 1;
+		return r;
+	}
+
 	if (buf[0] == 0x31 && len >= 64) {
 		const u8 *e = buf + 2;               /* USB report 0x01 layout from here */
 		s->ext = 1;
@@ -278,19 +263,10 @@ long ds5k_report(u64 dev, u8 *buf, u64 len, u64 flag, u64 base)
 		sh[5] = e[7]; sh[6] = e[8];
 		sh[7] = (u8)((e[9] & 3) | (e[6] << 2));
 		sh[8] = e[4]; sh[9] = e[5];
-		s->l2 = e[4];
-		s->r2 = e[5];
-		s->gyro[0] = le16(e + 15); s->gyro[1] = le16(e + 17); s->gyro[2] = le16(e + 19);
-		s->acc[0]  = le16(e + 21); s->acc[1]  = le16(e + 23); s->acc[2]  = le16(e + 25);
-		s->battery = e[60];
+		capture(s, e);
 		c->n_conv++;
-		if ((c->n_conv & 63) == 0 || !s->port) {   /* port changes: ~4 Hz */
-			u8 port = port_of(dev);
-			if (port != s->port) {
-				s->port = port;
-				s->pending = 1;
-			}
-		}
+		s->plug = e[53];
+		update_port(c, s, dev);
 		if (s->pending && now - s->last_send_tb > SEND_GAP_MS * TB_PER_MS)
 			send_output(c, s, dev, 0);
 		r = CALL4(c->orig_report, dev, sh, 10, 0);
@@ -301,7 +277,7 @@ long ds5k_report(u64 dev, u8 *buf, u64 len, u64 flag, u64 base)
 		return r;
 	}
 
-	if (buf[0] == 0x01) {
+	if (buf[0] == 0x01 && !s->usb) {
 		/* short reports: (re)connected or not switched yet */
 		if (s->ext || now - s->init_tb > INIT_GAP_MS * TB_PER_MS || !s->init_tb) {
 			s->ext = 0;
@@ -384,12 +360,6 @@ long ds5k_read(u64 dev, u8 *buf, u64 size, u64 base)
 	return r;
 }
 
-static void patch32(u64 addr, u32 val)
-{
-	*(volatile u32 *)addr = val;
-	__asm__ volatile("dcbst 0,%0; sync; icbi 0,%0; isync" :: "r"(addr) : "memory");
-}
-
 /* Enlarge the BT HID receive buffer (see ds5k.h). All-or-nothing. */
 static int enlarge_rx(struct ds5k_ctx *c)
 {
@@ -408,15 +378,73 @@ static int enlarge_rx(struct ds5k_ctx *c)
 	return 1;
 }
 
-static void set_opd(u64 *opd, u64 entry)
+/* BT address of a DualSense on USB, as the pairing manager read it (feature
+ * 0x09): its HID id is the pairing LDD's, the transport is shared. */
+static u64 usb_bdaddr(s32 id)
 {
-	opd[0] = entry;
-	opd[1] = DS5K_TOC;
-	opd[2] = 0;
+	u64 t = hid_transport(id), tbl = U64(DS5K_PM_TABLE_P, 0), o, mac = 0;
+	int i, k;
+
+	if (!t || !tbl)
+		return 0;
+	for (i = 0; i < 8; i++) {
+		o = U64(tbl, 16 * i + 8);
+		if (!o || B8(o, 8) != 0 || U16(o, 0x12) != 0x0CE6)
+			continue;
+		if (U64(hid_transport(S32(o, 0xC)), 0xC0) != U64(t, 0xC0))
+			continue;
+		for (k = 0; k < 6; k++)
+			mac = (mac << 8) | B8(o, 0x48 + k);
+		return mac;
+	}
+	return 0;
+}
+
+static int on_usb(s32 id)
+{
+	u64 t = hid_transport(id), be;
+
+	return t && U64(t, 0xC0) && (be = U64(U64(t, 0xC0), 0x40)) && U64(be, 0) == DS5K_USB_BACKEND;
+}
+
+/* USB DualSense: attach once the pairing manager knows its BT address, so
+ * ds5p's registration hook can find its BT twin (or after DEFER_ROUNDS). */
+static long usb_decide(struct ds5k_ctx *c, s32 id)
+{
+	if (!usb_bdaddr(id) && c->defer_left) {
+		c->defer_left--;
+		if (CALL3(DS5K_OPD_TIMER, DEFER_US, (u64)c->opd_defer, (u64)id) == 0)
+			return 0;
+	}
+	return CALL3(DS5K_OPD_ATTACH, c->attach_obj, (u64)id, 0);
+}
+
+long ds5k_attach(u64 ldd, s32 id, u64 base)
+{
+	struct ds5k_ctx *c = ctx_of(base);
+	u8 info[64] __attribute__((aligned(8)));
+	u16 pid;
+
+	if (c->takeover &&            /* ds5p pairs over USB: the address comes */
+	    on_usb(id) &&
+	    CALL3(DS5K_OPD_HID_INFO, (u64)id, (u64)info, 0) == 0 &&
+	    info[14] == 0x05 && info[15] == 0x4C &&
+	    ((pid = (u16)(info[16] << 8 | info[17])) == 0x0CE6)) {
+		c->attach_obj = ldd;
+		c->defer_left = DEFER_ROUNDS;
+		return usb_decide(c, id);
+	}
+	return CALL3(DS5K_OPD_ATTACH, ldd, (u64)id, 0);
+}
+
+void ds5k_defer(s32 id, u64 base)
+{
+	usb_decide(ctx_of(base), id);
 }
 
 long payload_entry(u64 base, u64 *stubs)
 {
+	_Static_assert(DS5K_CTX_OFF + sizeof(struct ds5k_ctx) <= DS5K_BIN_SIZE, "ctx too big");
 	struct ds5k_ctx *c = ctx_of(base);
 	u64 vt = DS5K_VTABLE;
 
@@ -425,7 +453,8 @@ long payload_entry(u64 base, u64 *stubs)
 		return -1;
 	if (U64(vt, DS5K_VT_REPORT) != DS5K_OPD_REPORT ||
 	    U64(vt, DS5K_VT_READ) != DS5K_OPD_READ ||
-	    U64(vt, DS5K_VT_IOCTL) != DS5K_OPD_IOCTL)
+	    U64(vt, DS5K_VT_IOCTL) != DS5K_OPD_IOCTL ||
+	    U64(DS5K_LDD_VTABLE, DS5K_LDD_VT_ATTACH) != DS5K_OPD_ATTACH)
 		return -2;
 
 	c->magic = DS5K_MAGIC;
@@ -446,7 +475,10 @@ long payload_entry(u64 base, u64 *stubs)
 	set_opd(c->opd_report, base + stubs[0]);
 	set_opd(c->opd_read, base + stubs[1]);
 	set_opd(c->opd_ioctl, base + stubs[2]);
+	set_opd(c->opd_attach, base + stubs[3]);
+	set_opd(c->opd_defer, base + stubs[4]);
 	sync();
+	U64(DS5K_LDD_VTABLE, DS5K_LDD_VT_ATTACH) = (u64)c->opd_attach;
 	U64(vt, DS5K_VT_IOCTL) = (u64)c->opd_ioctl;
 	U64(vt, DS5K_VT_READ) = (u64)c->opd_read;
 	U64(vt, DS5K_VT_REPORT) = (u64)c->opd_report;

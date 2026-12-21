@@ -27,6 +27,7 @@
 #define DS45_CAL_FILE     DS45_DIR "/ds45pad_cal.txt"
 #define DS45_DIAG_FILE    "/dev_hdd0/tmp/ds45pad_diag.txt"
 #define DS45_BOOT_FILE    "/dev_hdd0/tmp/ds45pad_boot.txt"
+#define DS45_KERNEL_FILE  DS45_DIR "/ds5k.bin"
 
 /* ------------------------------------------------------------------------ */
 /* libpad constants                                                          */
@@ -372,6 +373,9 @@ typedef struct {
 	/* Only for passthrough: raw USB ownership needs the full controller. */
 	int      ps_only;
 
+	/* NATIVE mode: load the ds5k kernel payload (motion, rumble, LEDs). */
+	int      native_ext;
+
 	int      diag;             /* write DS45_DIAG_FILE                    */
 	int      notify;           /* show XMB notifications                  */
 } ds45_config_t;
@@ -485,6 +489,7 @@ void ds45_trigger_bt_ps(int pressed);
 
 /* native.c */
 void native_poll(void);
+void native_load_kernel(void);
 
 /* gamehook.c - in-game stick correction (DS45_GAME build) */
 int  gamehook_install(void);

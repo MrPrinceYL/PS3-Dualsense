@@ -22,6 +22,7 @@
 #include <sys/syscall.h>
 
 #include "ds45pad.h"
+#include "kernel/ds5k.h"
 
 #define K(x)                 (0x8000000000000000ULL + (x))
 #define HGM_MGR_PP           K(0x34BB60)  /* TOC entry: &manager pointer   */
@@ -45,6 +46,15 @@ static inline uint64_t lv2_peek(uint64_t addr)
 static inline void lv2_poke(uint64_t addr, uint64_t val)
 {
 	system_call_2(7, addr, val);
+}
+
+#define SC8_RUN_PAYLOAD_DYNAMIC 0x6CE1
+
+static int64_t run_payload(void *buf, uint64_t size, uint64_t *residence)
+{
+	system_call_4(8, SC8_RUN_PAYLOAD_DYNAMIC, (uint64_t)(uintptr_t)buf, size,
+	              (uint64_t)(uintptr_t)residence);
+	return_to_user_prog(int64_t);
 }
 
 static int is_kptr(uint64_t p)
@@ -110,4 +120,38 @@ void native_poll(void)
 		lv2_poke(dev + DEV_FLAGS, flags);
 		s_ps[i] = ps;
 	}
+}
+
+/* Load the ds5k kernel payload (src/kernel): extended DualSense reports,
+ * motion, rumble, player LEDs. Once per boot, and only when the HID gamepad
+ * vtable still holds the 4.84 CEX originals - so a second plugin start, or
+ * another kernel, loads nothing. */
+void native_load_kernel(void)
+{
+	static uint8_t img[DS5K_BIN_SIZE] __attribute__((aligned(16)));
+	uint64_t residence = 0;
+	int64_t r;
+	int n;
+
+	if (lv2_peek(DS5K_VTABLE + DS5K_VT_REPORT) != DS5K_OPD_REPORT ||
+	    lv2_peek(DS5K_VTABLE + DS5K_VT_READ) != DS5K_OPD_READ ||
+	    lv2_peek(DS5K_VTABLE + DS5K_VT_IOCTL) != DS5K_OPD_IOCTL ||
+	    lv2_peek(DS5K_OPD_REPORT + 8) != DS5K_TOC) {
+		ds45_boot_mark("ds5k_skip_signature");
+		return;
+	}
+	n = ds45_read_file(DS45_KERNEL_FILE, (char *)img, sizeof img);
+	if (n != (int)sizeof img) {
+		ds45_boot_mark("ds5k_no_file");
+		return;
+	}
+	ds45_boot_mark("ds5k_load");
+	r = run_payload(img, sizeof img, &residence);
+	ds45_boot_mark_hex("ds5k_ret", (uint32_t)r);
+	ds45_boot_mark_hex("ds5k_res_lo", (uint32_t)residence);
+	if (lv2_peek(DS5K_VTABLE + DS5K_VT_REPORT) == residence + DS5K_CTX_OFF +
+	    offsetof(struct ds5k_ctx, opd_report))
+		ds45_boot_mark("ds5k_hooked");
+	else
+		ds45_boot_mark("ds5k_not_hooked");
 }

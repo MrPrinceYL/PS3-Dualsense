@@ -40,6 +40,7 @@ void ds45_config_defaults(ds45_config_t *c)
 	c->gyro_scale  = 100;
 
 	c->rumble       = 0;
+	c->native_ext   = 1;
 	c->lightbar     = 1;
 	c->dim_lightbar = 1;
 
@@ -180,6 +181,8 @@ static void apply(ds45_config_t *c, const char *key, const char *val)
 		if (parse_int(val, &n)) c->swap_xy = n;
 	} else if (match(key, "RUMBLE")) {
 		if (parse_int(val, &n)) c->rumble = n;
+	} else if (match(key, "NATIVE_EXT")) {
+		if (parse_int(val, &n)) c->native_ext = n != 0;
 	} else if (match(key, "LIGHTBAR")) {
 		if (parse_int(val, &n)) c->lightbar = n;
 	} else if (match(key, "DIM_LIGHTBAR")) {

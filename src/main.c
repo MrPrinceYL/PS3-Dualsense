@@ -402,6 +402,8 @@ static void ds45_thread(uint64_t arg)
 	 * No virtual pad, no pad hooks, no USB takeover - only the PS button,
 	 * which the kernel decodes but drops for these PIDs (see native.c). */
 	if (g_cfg.mode == DS45_MODE_NATIVE) {
+		if (g_cfg.native_ext)
+			native_load_kernel();
 		ds45_boot_mark("native_loop");
 		while (running) {
 			sys_timer_usleep(g_cfg.poll_ms * 1000);

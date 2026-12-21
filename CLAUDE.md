@@ -41,6 +41,13 @@ wsl.exe -d Ubuntu -u root -- bash -lc "cd /mnt/e/PS3-Dualsense/src/obj/vsh && /u
 # deploy: back up the file on the console, upload over FTP, read it back and cmp
 ```
 
+Kernel payload `src/kernel/ds5k.bin` (PSL1GHT, run it yourself):
+```
+wsl.exe -d Ubuntu -u root -- bash -lc "export PS3DEV=/usr/local/ps3dev; cd /mnt/e/PS3-Dualsense/src/kernel && make"
+```
+Upload as `/dev_hdd0/plugins/ds45pad/ds5k.bin`; it is loaded once per boot (reboot to
+reload). Live stats: ctx = `*(0x356EA8+0x68) - 0x28` (layout in `ds5k.h`).
+
 SDK 4.75 (`sdk/cell/cell`) already has `cellPadGetInfo2`; `patches/compat_pad.h`
 is only included for old SDKs. `tests/` is stale (references removed symbols).
 

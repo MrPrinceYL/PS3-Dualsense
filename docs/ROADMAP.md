@@ -22,10 +22,10 @@ in Pad-Daten übersetzt, und dort ansetzen.
 |---|------|--------|
 | P0 | **Stabilität:** kein Freeze beim Start, auch nicht beim Einschalten per PS-Taste | erledigt (`fix/bt-boot-freeze`, auf der Konsole getestet) |
 | P1 | **Ein Controller, nativ:** PS-Taste direkt am echten Pad, Port 1, kein virtueller Pad, keine Port-7-Zuweisung | **erledigt** (`MODE = NATIVE`) |
-| P2 | **Bewegungssteuerung (Sixaxis)** über denselben nativen Pad | offen |
-| P3 | **Vibration** über denselben nativen Pad (`cellPadSetActDirect` → DualSense-Output-Report) | offen |
+| P2 | **Bewegungssteuerung (Sixaxis)** über denselben nativen Pad | Rohdaten getestet, im Spiel noch ungetestet (`ds5k`) |
+| P3 | **Vibration** über denselben nativen Pad (`cellPadSetActDirect` → DualSense-Output-Report) | **erledigt** (`ds5k`) |
 | P4 | **Koppeln per USB-Kabel** wie beim DS3 (Kabel rein → gekoppelt) | offen |
-| P5 | **Lightbar / Player-LEDs** zeigen die Spielernummer wie die DS3-LEDs; Akkustand im XMB | offen |
+| P5 | **Lightbar / Player-LEDs** zeigen die Spielernummer wie die DS3-LEDs; Akkustand im XMB | Player-LEDs nach Port: Test ausstehend; Akku offen |
 | P6 | **Aufräumen:** alten LDD-Pfad entfernen, Konfiguration vereinfachen, README, Release | offen |
 
 ## P1: Vorgehen
@@ -100,3 +100,27 @@ Codemuster, Rückfallebene).
 Jeder Schritt wird auf der Konsole getestet, bevor der nächste beginnt. Jeder
 Kernel-Eingriff bekommt einen Schalter in `ds45pad.txt` und wird beim Start nur
 angewendet, wenn die Firmware-Signatur des Codes exakt passt.
+
+### P2/P3: Kernel-Payload `ds5k` (src/kernel)
+
+Vom Plugin im Modus `NATIVE` einmal per Cobra `sc8 0x6CE1` geladen (`NATIVE_EXT = 1`),
+nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slots
+`+0x68` (Report-Eingang), `+0x50` (ioctl), `+0x38` (Spiel-Read).
+
+- Output über BT: `FUN_D06D4` → Backend-SetReport liefert für Output-Reports ENOSYS
+  („BT SetReport OutputReport is not supported“); `FUN_D08EC` → `FUN_F325C` max. 64
+  Datenbytes. Lösung: direkt `FUN_1113EC(bdaddr, 0, 2, buf, len)` mit `A2 31 …`
+  (79 Bytes, CRC32 über `A2`+74 Bytes). BD-Adresse über HID-Liste `**0x34B998` →
+  Transport `+0xC0` → Backend `+0x40` → `FUN_FA52C` → Link `+8`.
+- Empfang: `FUN_F34DC` liest in einen 0x41-Byte-Puffer (`0x40B6C8`), Report `0x31`
+  (78 Bytes) wurde verworfen. Payload biegt TOC `0x34C718`/`0x34C728` auf eigenen
+  Puffer um und setzt die drei `li …,0x41` auf `0x50` (nur bei exakt passenden Bytes).
+- `0x31` → Kurzreport `0x01` für den Kernel; Sensorwerte, L2/R2, Akku-Byte gespeichert.
+  `+0xD1` wird pro Report gesetzt (sonst kommen reine Bewegungsänderungen nicht an).
+- Fähigkeiten: ioctl 2 (`FUN_DD75C`) liest `+0x6B` (Bits 0x10/0x20) und `+0x70`
+  (1 Druck, 2 Sensor, 8 Motor) → setzt `+0x2F0`/`+0x2F3` (Datenlänge 0x28/0x30).
+- Vibration: ioctl `0xB` (`FUN_DDC58`) legt Motoren in `+0x357/+0x358`, Flag `+0x310`;
+  Payload sendet sie. Kernel-eigener Sender `FUN_DCBD4` bleibt aus (`+0x312 = 0`).
+- Sensoren wie RPCS3: X = 512 − accX/72, Y = 512 − accY/72, Z = 512 + accZ/72,
+  G = 512 − gyroY/12 (Messung: flach Y ≈ 400).
+- Port: Pad-Manager `**0x34B708 + 0x38`, ein Byte pro Port (`0x40 | HID-Index`).

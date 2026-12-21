@@ -15,3 +15,4 @@ recovery/*ORIGINAL*
 # Sony SDK, scetool, keys: never commit
 sdk/
 *.7z
+re/

@@ -45,44 +45,86 @@ other pads use the upstream virtual-pad modes.
 
 ## Installation
 
-1. Copy `ps3_ready/plugins/ds45pad/` to `/dev_hdd0/plugins/ds45pad/` (FTP or
-   USB stick). It holds the plugin (`ds45pad_vsh.sprx`), its config
-   (`ds45pad.txt`, `MODE = NATIVE`) and the two kernel payloads
-   (`ds5k.bin`, `ds5p.bin`).
-2. Add this line to `/dev_hdd0/boot_plugins.txt`, as the **last** line:
+You need:
+
+- A PS3 with **4.84 Rebug REX** (CEX), **Cobra** and **webMAN MOD**
+  installed. webMAN MOD runs an FTP server, which is used to copy the files.
+- A Windows PC in the same network as the PS3 (cable or Wi-Fi).
+- The download: `ds45pad_v<version>.zip` from the
+  [Releases](https://github.com/MrPrinceYL/PS3-Dualsense/releases) page,
+  unpacked (right-click > Extract All).
+- A USB cable for the DualSense (USB-C to USB-A).
+
+### Step 1: find the PS3's IP address
+
+On the PS3: **Settings > Network Settings > Settings and Connection Status
+List**. Note the **IP Address**, for example `192.168.178.121`.
+
+### Step 2: connect to the PS3 from the PC
+
+Leave the PS3 on, in the XMB (the main menu). On the PC, open File Explorer,
+click into the address bar at the top, type `ftp://` followed by the IP
+address (for example `ftp://192.168.178.121`) and press Enter. You now see
+the PS3's folders. (Instead of File Explorer you can use any FTP program,
+such as FileZilla; user name and password are not needed.)
+
+### Step 3: copy the plugin
+
+1. On the PS3 side, open `dev_hdd0`, then `plugins`. If there is no
+   `plugins` folder, create it (right-click > New > Folder).
+2. From the unpacked download, drag the folder `ps3_ready/plugins/ds45pad`
+   into `plugins` on the PS3. You end up with `/dev_hdd0/plugins/ds45pad/`
+   holding `ds45pad_vsh.sprx`, `ds45pad.txt`, `ds5k.bin`, `ds5p.bin` and two
+   more files.
+
+### Step 4: load the plugin at boot
+
+The PS3 loads the plugins listed in `/dev_hdd0/boot_plugins.txt`.
+
+1. Copy `dev_hdd0/boot_plugins.txt` from the PS3 to your desktop. Keep a
+   second copy as a backup.
+2. Open it with Notepad and add this line at the **end** (other plugins,
+   such as webMAN MOD, stay in the file above it):
    ```text
    /dev_hdd0/plugins/ds45pad/ds45pad_vsh.sprx
    ```
-3. Reboot.
-4. Plug the DualSense in with a USB cable and press the PS button. It is now
-   paired: from then on it also works over Bluetooth (unplug, press PS).
+3. Save it and copy it back to `dev_hdd0` on the PS3, replacing the old one.
 
-The plugin keeps the controllers paired over the cable in
-`/dev_hdd0/plugins/ds45pad/ds5_paired.bin`; the PS3 itself only remembers the
-link key, the plugin restores the rest on every boot.
+If the PS3 has no `boot_plugins.txt` at all, copy `ps3_ready/boot_plugins.txt`
+from the download to `dev_hdd0`. Do **not** do this if the file exists: it
+would replace your other plugins.
 
-### PS2 emulator (ps2_netemu)
+### Step 5: restart and pair
 
-PS2 games run in the PS3's own PS2 emulator, where the plugin does not run.
-The folder `ps2_netemu/` of the download patches the emulator on your PS3 so
-the DualSense behaves there exactly as in the XMB: Bluetooth, PS button, USB,
-pairing over the cable (in either place, valid in both), cable handover
-without changing the port, charge-only with the orange lightbar, rumble,
-player LEDs, battery level in the PS menu, motion and pressure. It backs the emulator up
-on the PS3, patches and re-signs it, verifies the result and puts it back.
-4.84 Rebug REX only; on anything else it changes nothing.
+1. Restart the PS3.
+2. Connect the DualSense to the PS3 with the USB cable and press the PS
+   button. It is now paired and works as controller 1.
+3. Unplug the cable and press the PS button: it connects over Bluetooth. From
+   now on you only need the cable to charge.
 
-Requirements: webMAN MOD on the PS3, a Windows PC in the same network with
-internet access, and [Python 3](https://www.python.org/downloads/) (tick
-"Add python.exe to PATH").
+### Step 6 (optional): PS2 games
 
-1. PS3 on, in the XMB.
-2. Double-click `ps2_netemu/install_ps2_netemu.bat` and enter the PS3's IP
-   address (Settings > Network Settings > Settings and Connection Status List).
-3. When it says `done`, start a PS2 game and press PS. No reboot.
+PS2 games run in the PS3's built-in PS2 emulator, where the plugin is not
+active. A small installer adds the DualSense to the emulator on your PS3;
+afterwards it behaves there exactly as in the XMB (Bluetooth, PS button,
+pairing and charging over the cable, rumble, LEDs, battery level, motion).
 
-Uninstall: `ps2_netemu/restore_ps2_netemu.bat`. Details and troubleshooting:
-[`ps2_netemu/README.txt`](ps2_netemu/README.txt).
+1. Install [Python 3](https://www.python.org/downloads/) on the PC (free).
+   In the first installer window, tick **"Add python.exe to PATH"**, then
+   click Install Now.
+2. PS3 on, in the XMB.
+3. In the unpacked download, open the folder `ps2_netemu` and double-click
+   `install_ps2_netemu.bat`. If Windows shows "Windows protected your PC",
+   click **More info > Run anyway**.
+4. Enter the PS3's IP address (step 1) and press Enter.
+5. Wait until it says `done: patched emulator installed and verified on the
+   PS3`. This takes about a minute.
+6. Start a PS2 game and press the PS button on the DualSense. No restart
+   needed.
+
+The installer first saves a copy of the original emulator on the PS3. To undo
+everything, double-click `restore_ps2_netemu.bat`. More details and
+troubleshooting: [`ps2_netemu/README.txt`](ps2_netemu/README.txt).
 
 > [!NOTE]
 > scetool and the PS3 keys may not be redistributed, so they are not in the
@@ -92,10 +134,24 @@ Uninstall: `ps2_netemu/restore_ps2_netemu.bat`. Details and troubleshooting:
 > key files) and checks each file against a fixed hash. Sony's emulator itself
 > is never downloaded or shipped: the one on your PS3 is patched.
 
-### Recovery
+### Updating
 
-If the console hangs at boot: put an empty `boot_plugins.txt` on a FAT32 USB
-stick, plug it in, boot, then fix the files over FTP (`recovery/`).
+Repeat step 3 (replace the files in `/dev_hdd0/plugins/ds45pad/`), restart
+the PS3, and for PS2 games run `install_ps2_netemu.bat` again. Your pairings
+are kept.
+
+### If the PS3 no longer starts (recovery)
+
+1. Format a USB stick as FAT32 and put an empty text file named
+   `boot_plugins.txt` on it.
+2. Plug it into the USB port closest to the right edge of the PS3 and
+   switch the PS3 on: it starts without plugins.
+3. Connect over FTP (step 2) and put your backup of `boot_plugins.txt` back
+   on `dev_hdd0`. More in [`recovery/`](recovery/).
+
+The plugin keeps the controllers paired over the cable in
+`/dev_hdd0/plugins/ds45pad/ds5_paired.bin`; the PS3 itself only remembers the
+link key, the plugin restores the rest on every boot.
 
 ---
 

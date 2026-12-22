@@ -143,6 +143,10 @@ nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slo
 
 ## P5: Befunde (PS-Menü)
 
+- Zwei Lesepfade: `+0x38` (`FUN_DF19C`, Spiele) und `+0x40` (`FUN_DEEB0`,
+  System/VSH, z. B. Bildschirmtastatur). Beide bauen die DS3-Daten mit
+  derselben Tabelle (`FUN_DEB9C`); Druck und Bewegung füllt `ds5k` in beide
+  (v3.1.6, vorher nur `+0x38`: L2/R2 gingen in der Bildschirmtastatur nicht).
 - VSH fragt den Akku mit HGM-ioctl 4 (1 Byte) ab; der Kernel beantwortet ihn
   nur für Move-artige Pads. `ds5k` antwortet für den DualSense im DS3-Format
   (1..5, `0xEE` lädt, `0xEF` voll) aus dem Statusbyte des Controllers.

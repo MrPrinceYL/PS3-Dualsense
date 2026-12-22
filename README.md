@@ -164,7 +164,8 @@ The PS3 kernel (LV2) already has a generic HID gamepad driver
 report: no PS button routing, no motion, no rumble, no pairing. The plugin
 loads two position-independent payloads into the kernel through Cobra:
 
-- **`ds5k`**: hooks the driver's report, read and ioctl entries. Switches the
+- **`ds5k`**: hooks the driver's report, both read (game and system) and
+  ioctl entries. Switches the
   DualSense to its full report, translates it to DS3 data (buttons, sticks,
   pressure, Sixaxis), sends rumble, player LEDs and lightbar colour, answers
   the battery query and enables the full PS menu.

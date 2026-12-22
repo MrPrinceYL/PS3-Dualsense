@@ -10,6 +10,7 @@
  *                     reports (mode switch, player LEDs, rumble)
  *   +0x50 ioctl     : advertises press / sensor / actuator capability
  *   +0x38 game read : fills pressure and sensor values into the pad data
+ *   +0x40 system read (VSH, on-screen keyboard): the same
  *
  * Shared by the payload and the plugin's loader (offsets!).
  */
@@ -29,6 +30,8 @@
 #define DS5K_VT_IOCTL        0x50
 #define DS5K_VT_REPORT       0x68
 #define DS5K_OPD_READ        DS5K_K(0x319F18)  /* FUN_DF19C */
+#define DS5K_VT_READ40       0x40              /* system read (VSH, on-screen keyboard) */
+#define DS5K_OPD_READ40      DS5K_K(0x319F00)  /* FUN_DEEB0 */
 #define DS5K_OPD_IOCTL       DS5K_K(0x319E88)  /* FUN_DDDD8 */
 #define DS5K_OPD_REPORT      DS5K_K(0x319A50)  /* FUN_DA7BC */
 #define DS5K_OPD_L2CAP_SEND  DS5K_K(0x31F840)  /* FUN_1113EC(bdaddr, 0, chan, buf, len) */
@@ -167,7 +170,7 @@ struct ds5k_ctx {
 	s32 gyro_div;       /* raw gyro counts per DS3 unit */
 	u32 sign;           /* bit set = negate: 0 X, 1 Y, 2 Z, 3 G (default 0xB) */
 	u8  rumble_small;   /* motor value for the DS3 small motor "on" */
-	u8  pad0[3];
+	u8  pad0[3];        /* stats: d2 of the last system / game read, system reads */
 	/* statistics, read with peek */
 	u32 n_report, n_conv, n_send, n_read;
 	s32 last_send_ret;
@@ -178,6 +181,8 @@ struct ds5k_ctx {
 	u8  rxbuf[0x60] __attribute__((aligned(16)));
 	u8  ioseen[32];     /* ioctl numbers traced since the last new connection */
 	struct ds5_trace tr;
+	u64 orig_read40;
+	u64 opd_read40[3];
 };
 
 struct ds5p_ctx {

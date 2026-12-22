@@ -247,12 +247,8 @@ long ds5k_report(u64 dev, u8 *buf, u64 len, u64 flag, u64 base)
 	s = slot_of(c, dev, 1);
 	if (!s)
 		return CALL4(c->orig_report, dev, buf, len, flag);
-	if (!s->seen_tb) {                   /* new connection */
-		int i;
-		for (i = 0; i < 32; i++)
-			c->ioseen[i] = 0;
+	if (!s->seen_tb)                     /* new connection */
 		trace(c, 'N', B8(dev, 0x20), (u16)B8(dev, DEV_UNREG) << 8 | B8(dev, 0x14), dev);
-	}
 	now = timebase();
 	s->seen_tb = now;
 
@@ -382,10 +378,6 @@ long ds5k_ioctl(u64 dev, u64 cmd, u64 a, u64 b, u64 cc, u64 base)
 		 * Settings" in the PS button menu (power-off is ioctl 6) */
 		if ((u8)cmd == 2 && a && b == 0x15 && r == 0 && is_ds(dev))
 			*(volatile u8 *)(a + 0x13) |= 0x08;
-		if (is_ds(dev) && !(c->ioseen[(u8)cmd >> 3] & (1 << (cmd & 7)))) {
-			c->ioseen[(u8)cmd >> 3] |= (u8)(1 << (cmd & 7));
-			trace(c, 'I', (u8)cmd, (u16)r, dev);
-		}
 		return r;
 	}
 }
@@ -403,16 +395,21 @@ static u16 sensor(s32 raw, s32 div, int neg)
 	return (u16)v;
 }
 
-long ds5k_read(u64 dev, u8 *buf, u64 size, u64 base)
+/* both reads: the kernel builds the DS3 pad data, then pressure and motion
+ * are filled in (the system read, +0x40, serves VSH and its on-screen keyboard) */
+static long rd(struct ds5k_ctx *c, int sys, u64 dev, u8 *buf, u64 size, u64 flag)
 {
-	struct ds5k_ctx *c = ctx_of(base);
 	struct ds5k_slot *s;
-	long r = CALL3(c->orig_read, dev, buf, size);
 	u16 d1, d2;
+	long r = CALL4(sys ? c->orig_read40 : c->orig_read, dev, buf, size, flag);
 
 	c->n_read++;
 	if (r <= 0 || !buf || !is_ds(dev))
 		return r;
+	if (sys)        /* live stats: last digital byte 2 of each read */
+		c->pad0[0] = (u8)U16(buf, 6), c->pad0[2]++;
+	else
+		c->pad0[1] = (u8)U16(buf, 6);
 	s = slot_of(c, dev, 0);
 	if (!s || !s->ext)
 		return r;
@@ -445,6 +442,16 @@ long ds5k_read(u64 dev, u8 *buf, u64 size, u64 base)
 	return r;
 }
 
+long ds5k_read(u64 dev, u8 *buf, u64 size, u64 base)
+{
+	return rd(ctx_of(base), 0, dev, buf, size, 0);
+}
+
+long ds5k_read40(u64 dev, u8 *buf, u64 size, u64 flag, u64 base)
+{
+	return rd(ctx_of(base), 1, dev, buf, size, flag);
+}
+
 /* Enlarge the BT HID receive buffer (see ds5k.h). All-or-nothing. */
 static int enlarge_rx(struct ds5k_ctx *c)
 {
@@ -474,6 +481,7 @@ long payload_entry(u64 base, u64 *stubs)
 		return -1;
 	if (U64(vt, DS5K_VT_REPORT) != DS5K_OPD_REPORT ||
 	    U64(vt, DS5K_VT_READ) != DS5K_OPD_READ ||
+	    U64(vt, DS5K_VT_READ40) != DS5K_OPD_READ40 ||
 	    U64(vt, DS5K_VT_IOCTL) != DS5K_OPD_IOCTL)
 		return -2;
 
@@ -481,6 +489,7 @@ long payload_entry(u64 base, u64 *stubs)
 	c->base = base;
 	c->orig_report = DS5K_OPD_REPORT;
 	c->orig_read = DS5K_OPD_READ;
+	c->orig_read40 = DS5K_OPD_READ40;
 	c->orig_ioctl = DS5K_OPD_IOCTL;
 	if (!c->enable)
 		c->enable = DS5K_EN_ALL;
@@ -495,9 +504,11 @@ long payload_entry(u64 base, u64 *stubs)
 	set_opd(c->opd_report, base + stubs[0]);
 	set_opd(c->opd_read, base + stubs[1]);
 	set_opd(c->opd_ioctl, base + stubs[2]);
+	set_opd(c->opd_read40, base + stubs[3]);
 	sync();
 	U64(vt, DS5K_VT_IOCTL) = (u64)c->opd_ioctl;
 	U64(vt, DS5K_VT_READ) = (u64)c->opd_read;
+	U64(vt, DS5K_VT_READ40) = (u64)c->opd_read40;
 	U64(vt, DS5K_VT_REPORT) = (u64)c->opd_report;
 	sync();
 	return 0;

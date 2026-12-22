@@ -50,9 +50,9 @@
 #define DS5K_OPD_HID_SEND    DS5K_K(0x318538)  /* FUN_D08EC(id, buf, len, cb, arg): USB out */
 
 /* ds5p: second payload (USB pairing, cable takeover), 8 KB like ds5k */
-#define DS5P_CTX_OFF   0x1C80   /* after the template; code must stay below DS5P_TPL_OFF */
-#define DS5P_TPL_OFF   0x1A00   /* BT HID record template of the DualSense */
-#define DS5P_NFIX      60       /* offsetof(struct ds5p_ctx, n_fix), for pstart.S */
+#define DS5P_CTX_OFF   0x1DF0   /* after the template; code must stay below DS5P_TPL_OFF */
+#define DS5P_TPL_OFF   0x1B80   /* BT HID record template of the DualSense */
+#define DS5P_NFIX      36       /* offsetof(struct ds5p_ctx, n_fix), for pstart.S */
 #define DS5P_TPL_SIZE  0x26E
 #define DS5P_KNOWN     8        /* USB-paired DualSense addresses kept across boots */
 #define DS5P_NAME_OFF  0x10     /* name inside the record template */
@@ -94,6 +94,9 @@
 #define DS5K_USB_BACKEND     DS5K_K(0x356310)  /* vtable of a USB HID transport backend */
 #define DEFER_US             20000
 #define DEFER_ROUNDS         75                /* 1.5 s at most */
+#define IMPORT_US            500000
+#define IMPORT_ROUNDS        240               /* 2 min at most for BT to come up */
+#define IMPORT_SETTLE        4                 /* then 2 s for VSH to restore its keys */
 #define PULSE_GAP_MS         40                /* lightbar steps while charging only */
 #define DS5K_OPD_PM_FLAGS    DS5K_K(0x31AD70)  /* FUN_E59BC(vid, pid, f1, f2) */
 #define DS5K_OPD_LOCK        DS5K_K(0x512410)  /* FUN_135CC(mutex, 0) */
@@ -180,7 +183,6 @@ struct ds5k_ctx {
 struct ds5p_ctx {
 	u64 magic;
 	u64 base;
-	u64 opd_takeover[3]; /* unused */
 	u32 pair_ok;        /* USB pairing patches installed */
 	u32 n_pair;         /* USB pairings registered */
 	s32 last_pair_ret;
@@ -197,7 +199,12 @@ struct ds5p_ctx {
 	u64 k;              /* ds5k's context (trace) */
 	u64 key_mac;        /* out: last address registered over USB ... */
 	u8  key[16];        /* ... and its link key (the PS2 emulator needs it) */
-	u64 keyed[DS5P_KNOWN];   /* in: addresses whose key the plugin keeps */
+	u64 keyed[DS5P_KNOWN];   /* in: addresses whose key the plugin keeps ... */
+	u8  ikey[DS5P_KNOWN][16];/* ... and those keys: registered once BT is up, so a
+	                          * pad paired in the PS2 emulator works in the XMB */
+	u64 opd_import[3];
+	u32 n_import;       /* keys registered from ikey[] */
+	u32 import_left;    /* timer rounds left until BT is up (then IMPORT_SETTLE) */
 };
 
 #define DS5K_EN_EXT     1   /* switch to extended reports, translate them */

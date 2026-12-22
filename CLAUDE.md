@@ -65,8 +65,13 @@ is only included for old SDKs. `tests/` is stale (references removed symbols).
   verify, upload): `ps2_netemu/make_ps2_netemu.py --ps3 <IP> --scetool <scetool>`
   (WSL scetool with keys: `re/scetool/`, git-ignored). Patcher: `ps2_netemu/netemu_patch.py`.
   Original backup: `ds45pad/ps2_netemu_ORIGINAL.self` on the console.
-- Unfinished rumble/LED/battery work (`ne5.c`, a larger BT RX buffer) is on
-  the local branch `wip/netemu-ne5`; every variant so far broke BT or crashed.
+- `src/kernel/nex.c` (+ `nexstart.S`, `nex.ld`) is the in-emulator port of
+  ds5k/ds5p; build with `make nex.bin check` (WSL, as ds5k). Layout in free
+  text space `0x4800..0x7E00`, nex at `0x4D20` (see `netemu_patch.py`).
+  Emulator timers are stubs (`FUN_B8D90..B8DC8` return 0, never fire): no
+  timer-based logic there. Log: `/dev_hdd0/tmp/ds5ne.log`, never delete it
+  (the emulator cannot create it), read with `tools/ds5ne_log.py <IP>`.
+- The old `wip/netemu-ne5` branch (larger BT RX buffer) is obsolete: it broke BT.
 - `tools/fnmatch.py <lv2 addr>` finds the netemu copy of an LV2 function.
 
 ## Reverse engineering (LV2 4.84 CEX)

@@ -3,7 +3,9 @@ DualSense in PS2 games - installer for the PS2 emulator (ps2_netemu)
 
 PS2 games run in the PS3's own PS2 emulator (ps2_netemu), where the DS45Pad
 plugin does not run. This installer patches the emulator on your PS3 so it
-accepts the DualSense: Bluetooth, PS button and USB in PS2 games.
+accepts the DualSense and it behaves as in the XMB: Bluetooth, PS button,
+USB, pairing over the cable, cable handover, charge-only, rumble, LEDs,
+battery level in the PS menu, motion and pressure.
 
 The installer takes the emulator from your PS3, backs it up there, patches
 it, signs it again, checks the result and puts it back. Nothing else on the
@@ -54,8 +56,8 @@ TROUBLESHOOTING
                               webMAN MOD not running.
 "not the original 4.84 Rebug REX emulator"
                               Other firmware: not supported, nothing changed.
-DualSense does not connect    Plug it in once by USB in the XMB, unplug it,
-in the PS2 game               then start the game again.
+DualSense does not connect    Plug it in once by USB (XMB or PS2 game),
+in the PS2 game               unplug it, press PS.
 
 
 LINUX / MACOS

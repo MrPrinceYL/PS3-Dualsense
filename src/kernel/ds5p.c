@@ -180,7 +180,7 @@ static void put_record(u64 mac, u64 base)
 
 /* Pairing manager, DualSense registered over USB (see ds5k.h): link key
  * and name as FUN_FB66C stores them, record from the BT template. */
-long ds5p_register(u64 addr, u64 cod, u64 name, u64 key, u64 base)
+__attribute__((noinline)) long ds5p_register(u64 addr, u64 cod, u64 name, u64 key, u64 base)
 {
 	struct ds5p_ctx *c = pctx_of(base);
 	const u8 *a = (const u8 *)addr;
@@ -234,6 +234,38 @@ long ds5p_need_key(u64 obj, u64 base)
 		if (c->keyed[i] == mac)
 			return 0;
 	return 1;
+}
+
+/* timer: wait for the BT database (VSH sets it up after the plugin starts),
+ * give VSH IMPORT_SETTLE rounds to restore its own keys, then put back the
+ * records of the pads paired by cable and register the plugin's link keys (also of pads paired in the PS2 emulator) as a USB
+ * pairing registers them */
+void ds5p_import(u64 arg, u64 base)
+{
+	struct ds5p_ctx *c = pctx_of(base);
+	int ready = B8(U64(DS5K_BT_READY_P, 0), 0), i;
+	u64 a;
+
+	(void)arg;
+	if (!c->import_left)
+		return;
+	if (ready && c->import_left > IMPORT_SETTLE)
+		c->import_left = IMPORT_SETTLE;
+	if (--c->import_left) {
+		CALL3(DS5K_OPD_TIMER, IMPORT_US, (u64)c->opd_import, 0);
+		return;
+	}
+	for (i = 0; ready && i < DS5P_KNOWN; i++) {
+		if (c->known[i]) {          /* paired by cable: the kernel keeps only the key */
+			put_record(c->known[i], base);
+			c->n_fix++;
+		}
+		if (!c->keyed[i] || !(U64(c->ikey[i], 0) | U64(c->ikey[i], 8)))
+			continue;
+		a = c->keyed[i] << 16;           /* 6 bytes, high first */
+		if (ds5p_register((u64)&a, 0x002508, 0, (u64)c->ikey[i], base) == 0)
+			c->n_import++;
+	}
 }
 
 static u32 branch(u64 from, u64 to, int link)
@@ -296,13 +328,11 @@ long pair_entry(u64 base, u64 *stubs)
 	c->magic = DS5P_MAGIC;
 	c->base = base;
 	c->pair_ok = install_pairing(base, stubs);
-	if (c->pair_ok && B8(U64(DS5K_BT_READY_P, 0), 0)) {
-		int i;
-		for (i = 0; i < DS5P_KNOWN; i++)
-			if (c->known[i]) {
-				put_record(c->known[i], base);
-				c->n_fix++;
-			}
+	if (c->pair_ok) {
+		set_opd(c->opd_import, base + stubs[14]);
+		sync();
+		c->import_left = IMPORT_ROUNDS;
+		ds5p_import(0, base);
 	}
 	/* ds5k's context: its report OPD sits in the HID gamepad vtable */
 	opd = U64(DS5K_VTABLE, DS5K_VT_REPORT);

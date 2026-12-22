@@ -26,7 +26,7 @@ in Pad-Daten übersetzt, und dort ansetzen.
 | P3 | **Vibration** über denselben nativen Pad (`cellPadSetActDirect` → DualSense-Output-Report) | **erledigt** (`ds5k`) |
 | P4 | **Koppeln per USB-Kabel** wie beim DS3 (Kabel rein → gekoppelt), Port bleibt beim Einstecken | **erledigt** (`ds5p`: Kopplung, BT nach Neustart, Wecken per PS-Taste, Übergabe BT → USB auf demselben Port; Vibration und Bewegung per Kabel; am Kabel ausgeschaltet bzw. eingesteckt nur Laden mit orange pulsierender Lichtleiste, PS-Taste verbindet) |
 | P5 | **Lightbar / Player-LEDs** wie die DS3-LEDs; **PS-Menü (PS-Taste halten)** mit allen DS3-Optionen, Akkustand | **erledigt** (LEDs, Lightbar, Akku per ioctl 4 im DS3-Format, Menü-Flag `0x800` wie beim Move) |
-| P7 | **PS2-Emulator** (`ps2_netemu`): Bluetooth, PS-Taste, USB | **erledigt** (`ps2_netemu/`, Installation per Doppelklick); Vibration, LEDs, Akku im Emulator offen |
+| P7 | **PS2-Emulator** (`ps2_netemu`): Bluetooth, PS-Taste, USB | **erledigt** (`ps2_netemu/`, Installation per Doppelklick; seit v3.1.5 1:1 wie in der XMB: Koppeln, Kabel-Übergabe, Nur-Laden, Vibration, LEDs, Akku, Bewegung, Druck) |
 | P6 | **Aufräumen:** alten LDD-Pfad entfernen, Konfiguration vereinfachen, README, Release | offen |
 
 ## P1: Vorgehen
@@ -181,12 +181,25 @@ nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slo
   hinterließ einen veralteten Schlüssel, BT im PS2-Spiel ging dann nicht).
 - PS-Taste: Wrapper um den Report-Eintrag (`FUN_10D45C`) setzt `dev+0x2DC`
   wie der DS3-Treiber des Emulators.
-- Offen: Vibration, LEDs/Farbe, Akku. Dafür braucht der Emulator den langen
-  BT-Report `0x31` (78 Byte). Der BT-Empfangspuffer (TOC-Eintrag `0x74B580`,
-  `0x48` Byte) wird von allen BT-Funktionen geteilt; jede Vergrößerung
-  (statisch, im erweiterten BSS oder vom Allokator `FUN_B9848`) ließ BT
-  ausfallen oder die Konsole abstürzen, auch ohne aktive Hooks. Nächster
-  Schritt: Diagnose-Build mit Ablauf-Protokoll auf der Festplatte, erst dann
-  ein Fix. Ebenfalls geplant: Koppeln per Kabel im laufenden PS2-Spiel (der
-  Emulator hat eine Kopie des `pairing_manager`), mit Rückgabe des Schlüssels
-  an das Plugin.
+- v3.1.5: `nex` (`src/kernel/nex.c`, eigener GPL-Code) läuft im Emulator und
+  macht dort, was `ds5k`/`ds5p` in der XMB machen. Liegt in freiem Platz der
+  Textsektion: Code `0x4800..0x7E00` (Cave `0x4800`, OPDs `0x4940`, BT-Datensatz
+  `0x49B0`, Pfad `0x4C20`, Pad-Typ-Tabelle `0x4C40`, `nex` ab `0x4D20`).
+  Protokoll: `/dev_hdd0/tmp/ds5ne.log` (nie löschen, der Emulator kann die
+  Datei nicht anlegen), lesen mit `tools/ds5ne_log.py <IP>`.
+- Die Device-Vtable des Emulators (`0x939190`) hat dieselbe Slot-Reihenfolge
+  wie die LV2-Vtable `0x356EA8`: Report `+0x68`, ioctl `+0x50`, Lesen
+  `+0x38/+0x40` (Druck und Bewegung wie `ds5k`).
+- **Die Timer des Emulators sind Platzhalter** (`FUN_B8D90..B8DC8`: `li r3,0;
+  blr`): ein Timer feuert nie. Die Timer-Logik von `ds5p` (Attach-Aufschub,
+  Wecken per PS-Taste) läuft daher aus dem Report-Pfad: Anmeldung über die
+  eigene `FUN_10E9BC` des Emulators (Hook am `bl 0xCCF88` bei `0x10EAEC`).
+- Kabel-Übergabe: USB-Pad übernimmt Slot und Port des BT-Zwillings, BT wird
+  über `FUN_A66E4` getrennt (Ausweich: `FUN_93FC0(mac, 1)`). Ohne Zwilling:
+  Nur-Laden, Lichtleiste pulsiert orange nach 1,5 s; PS-Taste meldet an.
+- Akku: Das Controller-Menü des Emulators fragt ioctl 4 nur für Pads aus
+  seiner Pad-Typ-Tabelle ab (TOC `-0x5B80`, `FUN_BC168`), sonst „Aufladen
+  beendet“ (`0xEF`). Der Patch legt eine Kopie mit DualSense und Edge (Flags
+  des DS3) an und biegt den TOC-Eintrag darauf um.
+- Kein PS2-Spiel mit Vibration zur Hand: getestet mit einer temporären
+  Tastenkombination über denselben Ausgabeweg (BT und Kabel), danach entfernt.

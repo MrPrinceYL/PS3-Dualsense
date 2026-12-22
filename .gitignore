@@ -18,3 +18,4 @@ sdk/
 re/
 ps2_netemu/scetool/*
 __pycache__/
+src/kernel/*.elf

@@ -35,7 +35,7 @@ DualSense, patched at run time by two small kernel payloads.
 | PS menu: battery level, Turn Off the Controller, Controller Settings | Yes, over Bluetooth and USB |
 | Rumble, Sixaxis motion, pressure-style triggers | Yes |
 | Player number on the controller | Player LEDs plus a lightbar colour per port (port 1 = blue) |
-| PS2 emulator (`ps2_netemu`, PS2 games): Bluetooth, PS button, USB | Yes, after a one-click patch of the emulator (below); rumble, LEDs and battery there are planned |
+| PS2 emulator (`ps2_netemu`, PS2 games): Bluetooth, PS button, USB | Yes, after a one-click patch of the emulator (below): same behaviour as in the XMB (pairing, cable handover, charge-only, rumble, LEDs, battery, motion, pressure) |
 
 Supported: DualSense (`054c:0ce6`). The DualSense Edge (`054c:0df2`) gets the
 input, rumble and motion handling but not the USB pairing. DualShock 4 and
@@ -65,7 +65,10 @@ link key, the plugin restores the rest on every boot.
 
 PS2 games run in the PS3's own PS2 emulator, where the plugin does not run.
 The folder `ps2_netemu/` of the download patches the emulator on your PS3 so
-it takes the DualSense (Bluetooth, PS button, USB). It backs the emulator up
+the DualSense behaves there exactly as in the XMB: Bluetooth, PS button, USB,
+pairing over the cable (in either place, valid in both), cable handover
+without changing the port, charge-only with the orange lightbar, rumble,
+player LEDs, battery level in the PS menu, motion and pressure. It backs the emulator up
 on the PS3, patches and re-signs it, verifies the result and puts it back.
 4.84 Rebug REX only; on anything else it changes nothing.
 

@@ -30,6 +30,8 @@ import netemu_patch  # noqa: E402
 ORIGINAL_ELF_SHA1 = '7eb1bd11d828645da8bb5e39f18bc73fca6558bc'   # 4.84 Rebug REX ps2_netemu, decrypted
 LIVE = '/dev_blind/ps2emu/ps2_netemu.self'
 BACKUP = '/dev_hdd0/plugins/ds45pad/ps2_netemu_ORIGINAL.self'
+LOG = '/dev_hdd0/tmp/ds5ne.log'          # the patched emulator writes into it (/tmp/ds5ne.log there)
+LOG_SIZE = 4096
 SIGN = ['--sce-type=SELF', '--compress-data=TRUE', '--skip-sections=TRUE', '--key-revision=0',
         '--self-type=LV2', '--self-auth-id=1020000401000001', '--self-vendor-id=02000003',
         '--self-app-version=0004007800000000', '--self-fw-version=0004007800000000',
@@ -204,6 +206,10 @@ def main():
         out = os.path.join(work, 'ds5.self')
         build(exe, src, out, work)
         ps3.put(out, LIVE)
+        empty = os.path.join(work, 'ds5ne.log')
+        with open(empty, 'wb') as f:
+            f.write(bytes(LOG_SIZE))
+        ps3.put(empty, LOG)
         print('done: patched emulator installed and verified on the PS3.')
         print('Pair the DualSense once over USB in the XMB, then start a PS2 game.')
 

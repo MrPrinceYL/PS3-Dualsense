@@ -4,11 +4,13 @@
 [![Platform](https://img.shields.io/badge/Platform-PS3_CFW_(Cobra)-orange.svg)]()
 [![Firmware](https://img.shields.io/badge/Kernel-4.84_CEX-informational.svg)]()
 [![Status](https://img.shields.io/badge/Status-Working_on_hardware-brightgreen.svg)]()
+[![Release](https://img.shields.io/github/v/release/MrPrinceYL/PS3-Dualsense)](https://github.com/MrPrinceYL/PS3-Dualsense/releases/latest)
 
 A PS3 plugin that makes the **PlayStation 5 DualSense** behave like a
 **DualShock 3**: one controller, port 1, PS button, motion, rumble, battery
-level, pairing and charging over the USB cable. No virtual pad, no
-"reassign to port 7", no button combinations.
+level, pairing and charging over the USB cable, in the XMB, in PS3 games and
+in PS2 games. No virtual pad, no "reassign to port 7", no button
+combinations.
 
 Fork of [domyno6773/DualSense-PS3](https://github.com/domyno6773/DualSense-PS3)
 (DS45Pad). The upstream virtual-pad modes are still there; this fork adds a
@@ -172,6 +174,15 @@ loads two position-independent payloads into the kernel through Cobra:
   the kernel's DS3 driver does, so the port stays), and charge-only mode with
   wake on the PS button.
 
+**PS2 games** run in a separate emulator (`ps2_netemu`) with its own copy of
+the HID and Bluetooth stack, where neither the plugin nor the payloads run.
+The installer in `ps2_netemu/` patches the emulator file on your PS3 and adds
+**`nex`**, a port of `ds5k` and `ds5p` for the emulator: same report
+translation, rumble, LEDs, battery answer, pairing, cable handover and
+charge-only mode. It also adds the DualSense to the emulator's pad table as a
+DS3, so its PS menu asks for the battery level. The pairing is shared: a
+controller paired in the XMB works in PS2 games and the other way round.
+
 Details and kernel offsets: [`docs/ROADMAP.md`](docs/ROADMAP.md) (German) and
 the comments in [`src/kernel/`](src/kernel/).
 
@@ -183,6 +194,8 @@ the comments in [`src/kernel/`](src/kernel/).
   then sign the PRX (for example with PSL1GHT's `make_sprx`).
 - Kernel payloads: PSL1GHT `ppu-gcc`, `make` in `src/kernel/`. The build
   refuses payloads that grow into their data area or touch the TOC.
+  `make nex.bin check` builds the PS2 emulator part; the installer
+  (`ps2_netemu/make_ps2_netemu.py`) patches it into the emulator.
 
 ---
 

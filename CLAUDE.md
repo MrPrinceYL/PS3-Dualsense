@@ -5,6 +5,14 @@ adds DualSense / DualSense Edge / DS4 support. Goal of this fork: the DualSense
 behaves 1:1 like a DualShock 3 (one controller, port 1, PS button, motion,
 rumble, USB pairing). Priorities and findings: `docs/ROADMAP.md`.
 
+## Read first
+
+**`docs/PITFALLS.md` before every change.** It holds the rules from the user,
+the regression checklist (XMB, cable, USB pairing, wake, PS2 emulator), the map
+of shared state (link key table, BT records, key files) and every past
+breakage. No fix without: proven cause, a list of everything it affects,
+the checklist, and a full revert if the test fails. Add every new pitfall there.
+
 ## Working style
 
 - Reply to the user in German, short. Code, commits, docs in this file: English;
@@ -15,6 +23,9 @@ rumble, USB pairing). Priorities and findings: `docs/ROADMAP.md`.
   proprietary.
 - Do not run the SDK's executables yourself: the user runs the build command
   (below). Signing with the user's PSL1GHT `make_sprx` and deploying is fine.
+- No guessing and no trial and error: analyse, measure (observation builds that
+  only log), prove, then change. Test or debug code never goes into a commit.
+- Never print link key bytes; compare hashes or checksums only.
 
 ## Console
 
@@ -28,6 +39,9 @@ rumble, USB pairing). Priorities and findings: `docs/ROADMAP.md`.
 - Plugin: `/dev_hdd0/plugins/ds45pad/` (`ds45pad_vsh.sprx`, `ds45pad.txt`,
   `ds45pad_devices.txt`); previous build kept as `ds45pad_vsh_original.sprx`.
 - Boot trace: `/dev_hdd0/tmp/ds45pad_boot.txt` (one marker per startup step).
+- The release binaries are in `ps3_ready/plugins/ds45pad/`: "revert to the release" means
+  these exact files on the console (compare them byte for byte after the upload).
+- FTP/webMAN are flaky: resumable transfers, retries, `timeout` per script (PITFALLS section 7).
 - Recovery if it hangs: FAT32 USB stick with an empty `boot_plugins.txt` in the
   right USB port, boot, then restore over FTP.
 
@@ -90,3 +104,8 @@ is only included for old SDKs. `tests/` is stale (references removed symbols).
   `FUN_DAAB0`: attach, parses the HID descriptor.
 - DualSense over BT reports the short report `0x01` (10 bytes, 14 buttons;
   button 13 = PS, 14 = touchpad).
+- BT link key table: `*(TOC 0x34D3E8)` = `0x40D910`, 32 × `{u64 addr, u32 flags,
+  u8 key[16], pad}`; `0x8000` key, `0x4000` wake, `0x1000` connected
+  (`FUN_1104D8` set, `FUN_11037C` get). No key at connect = the kernel pairs the
+  pad again over BT with a key the plugin never sees (PITFALLS 3.1).
+- BT record store `*(TOC 0x34CA20)`; no SDP record at connect (`FUN_F1A6C`) = no HID gamepad.

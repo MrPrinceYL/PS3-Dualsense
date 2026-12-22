@@ -207,3 +207,16 @@ nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slo
   des DS3) an und biegt den TOC-Eintrag darauf um.
 - Kein PS2-Spiel mit Vibration zur Hand: getestet mit einer temporären
   Tastenkombination über denselben Ausgabeweg (BT und Kabel), danach entfernt.
+
+## Offen: Aufwecken per PS-Taste (v3.1.6)
+
+- Fehlerbild: Die PS3 wacht auf, der Controller ist verbunden, keine Taste geht.
+  Nebenwirkung: Jedes solche Aufwecken gibt dem Controller einen neuen
+  Link-Key, den das Plugin nicht sieht. BT im PS2-Spiel geht danach erst nach
+  einer Kabelkopplung wieder.
+- Gemessen (Beobachtungs-Build, 50 ms): Der Controller verbindet sich etwa 1 s
+  nach dem Laden von `ds5p`, bevor VSH den Schlüssel und `ds5p` den Datensatz
+  einträgt. Der Kernel koppelt ihn deshalb per BT neu, und ohne SDP-Datensatz
+  entsteht kein HID-Gamepad.
+- Drei Fix-Versuche sind gescheitert und wurden zurückgenommen. Details,
+  Belege und offene Fragen stehen in `docs/PITFALLS.md` (Abschnitt 3.1).

@@ -170,7 +170,7 @@ struct ds5k_ctx {
 	s32 gyro_div;       /* raw gyro counts per DS3 unit */
 	u32 sign;           /* bit set = negate: 0 X, 1 Y, 2 Z, 3 G (default 0xB) */
 	u8  rumble_small;   /* motor value for the DS3 small motor "on" */
-	u8  pad0[3];        /* stats: d2 of the last system / game read, system reads */
+	u8  pad0[3];
 	/* statistics, read with peek */
 	u32 n_report, n_conv, n_send, n_read;
 	s32 last_send_ret;

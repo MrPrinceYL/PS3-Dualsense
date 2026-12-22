@@ -406,10 +406,6 @@ static long rd(struct ds5k_ctx *c, int sys, u64 dev, u8 *buf, u64 size, u64 flag
 	c->n_read++;
 	if (r <= 0 || !buf || !is_ds(dev))
 		return r;
-	if (sys)        /* live stats: last digital byte 2 of each read */
-		c->pad0[0] = (u8)U16(buf, 6), c->pad0[2]++;
-	else
-		c->pad0[1] = (u8)U16(buf, 6);
 	s = slot_of(c, dev, 0);
 	if (!s || !s->ext)
 		return r;

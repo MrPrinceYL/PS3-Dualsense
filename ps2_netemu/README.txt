@@ -6,6 +6,9 @@ plugin does not run. This installer patches the emulator on your PS3 so it
 accepts the DualSense and it behaves as in the XMB: Bluetooth, PS button,
 USB, pairing over the cable, cable handover, charge-only, rumble, LEDs,
 battery level in the PS menu, motion and pressure.
+The PS menu also gets "Assign Slots": swap the PS2 memory card in slot 1
+or 2 during the game (cards from /dev_hdd0/savedata/vmc/, listed by the
+DS45Pad plugin). The XMB keeps its own assignment.
 
 The installer takes the emulator from your PS3, backs it up there, patches
 it, signs it again, checks the result and puts it back. Nothing else on the

@@ -247,11 +247,21 @@ ohne ds5k), in `ds5k.c` und `nex.c` gleich.
 
 ### Controller geht beim Start/Beenden des PS2-Emulators aus
 
-Der Emulator läuft in einer eigenen LPAR; beim Wechsel XMB ↔ Emulator wird
-die BT-Verbindung getrennt und der Pad muss per PS-Taste neu verbunden werden.
-Noch nicht analysiert: wer trennt (HCI Disconnect, Kandidaten mit Grund 0x13
-um `0x10E1B0`, `0x10F114`, `0x111BCC`, `0x1122FC` in LV2) und ob der Pad
-danach von der PS3 aus wieder angebunden werden kann (Page wie beim Aufwecken).
+Der DualSense geht beim Wechsel schlagartig aus (beim Beenden sofort mit
+„Beenden“, nicht erst beim XMB). Gemessen (Beobachtungs-Builds, 2026-12-23,
+Haken an `FUN_8E924` HCI-Befehle, `FUN_860B0` L2CAP-Signale, `FUN_1123B8`
+Beenden; geprüft im entschlüsselten Build):
+- Der Emulator sendet beim Start kein HCI Reset, beim Beenden weder HCI
+  Disconnect (0x406) noch L2CAP Disconnect (Code 6/7), solange protokolliert
+  werden kann.
+- Die Protokollierung endet direkt nach dem Eintritt in `FUN_1123B8`; eine
+  Marke vor dem Schließen des Speichers (`bl FUN_1373E0` bei `0x11244C`) kommt
+  nicht mehr an. Der Rest des Abbaus ist nicht beobachtbar.
+- LV2 sendet Disconnect nur mit Grund 0x13 (normale Trennwege), kein 0x15 und
+  kein HCI Reset über `FUN_10D0DC`.
+Offen: wer das Trennsignal auslöst (vermutlich das Freigeben des BT-Chips beim
+LPAR-Wechsel) und ob der DualSense nach einem stillen Abriss selbst neu
+verbinden würde. Ohne das ist keine nahtlose Übergabe baubar.
 
 ### „Steckplätze zuordnen“ im PS-Menü des PS2-Emulators
 
@@ -307,7 +317,7 @@ Analyse auf Branch `feature/ps2-assign-slots` (2026-12-23):
   Code- oder TOC-Verweis darauf; gemessen (Beobachtungs-nex, 2026-12-23,
   16 volle Durchläufe während eines Spiels): blieb komplett Null.
 
-Stufe 1 umgesetzt und getestet (2026-12-23, Branch `feature/ps2-assign-slots`):
+Stufe 1 umgesetzt, getestet und in v3.1.8 veröffentlicht (2026-12-23):
 nex-Abschnitt `.vtext` bei `0x290100` (`nexvmc.bin`, Patch M in
 `netemu_patch.py`). Hooks: Seite-1-Vtable `+0x10` öffnen, `+0x30` Kreuz,
 `+0x38` Kreis, Text-Aufruf `0x270CE4`. Eintrag „Steckplätze zuordnen“ vor
@@ -334,3 +344,11 @@ Ziel laut Nutzer: Optik 1:1 wie der PS1-Emulator. Befund `ps1_netemu` 4.84
 - Tausch `FUN_122AC8(slot, name)` (hängt `.VM1` an, `FUN_EC5D0`).
 Nichts davon existiert im PS2-Emulator: Renderer, Atlas, Kartenbibliothek und
 Scan müssten für Optik 1:1 neu gebaut werden.
+
+Übernahme ins XMB (Tausch im Emulator → XMB-Zuordnung): versucht und auf
+Wunsch des Nutzers verworfen (2026-12-23). Weg wie der PS1-Emulator
+(`cellSysutilGameDataAssignVmc` → VSH → game_plugin `+0x188` → Worker
+`0x21B28` in basic_plugins, setzt `Vmc:Vmc.port`/`Vmc.slot` in der Medien-DB).
+game_plugin ist im XMB nicht geladen; Direktaufruf des Eintrags lief (Ergebnis
+0, DB geändert, beim nächsten PS2-Start kamen die neuen Karten an), aber die
+XMB-Anzeige zeigte den alten Stand. Details: `docs/PITFALLS.md` Abschnitt 7.

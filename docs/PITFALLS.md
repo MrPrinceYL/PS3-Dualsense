@@ -192,13 +192,20 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
   the original, patch, sign, decrypt-verify, upload). Never commit Sony
   binaries or keys. Restore: `--restore`.
 
-- PS menu "Assign Slots" (branch `feature/ps2-assign-slots`): code in `.vtext` at
+- PS menu "Assign Slots" (v3.1.8): code in `.vtext` at
   `0x290100` (zero tail of the text segment, measured unused; `nexvmc.bin`, patch M).
   It only touches the menu: page-1 vtable (enter/confirm/back) and the item
   text call `0x270CE4`; nex.bin itself stays byte-identical, the BT/report path is
   untouched. Swap only through `FUN_12ABC4` (it flushes first, -1 while a card is
   being written). Never put one card in both slots (two RAM copies overwrite each
   other's saves). `NEX_STATE` (0x78 bytes) is now full.
+- A swap in the emulator is **not** copied to the XMB (user decision, 2026-12-23).
+  Tried and reverted: nex wrote swaps to a file, the plugin passed them to the XMB
+  through basic_plugins' game_plugin entry (`+0x188`, the PS1 emulator's
+  `cellSysutilGameDataAssignVmc` path; `FindPlugin("game_plugin")` fails in the idle
+  XMB, the plugin is loaded on demand). Sony's worker returned 0 and the media DB
+  changed (Vmc.port/Vmc.slot), but the XMB display did not show it. Not worth
+  repeating without knowing what the XMB list reads.
 - A heavy observation (128 uncached reads per report in `nex_report`) coincided
   with BT not working in PS2 games once (2026-12-23); not proven, but keep
   observation code out of the report path.
@@ -232,6 +239,8 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
 
 ## 8. History of user-visible breakage (most recent first)
 
+- v3.1.8 (2026-12-23): battery fix (3.2) and PS2 PS menu "Assign Slots" released.
+  Slot sync emulator → XMB tried and reverted (section 7).
 - 2026-12-23: false "battery almost empty" notice right after a BT connect (XMB and
   PS2), a race with the first long report. Fixed in ds5k and nex (section 3.2).
 - v3.1.7 (2026-12-23): wake fix done right (section 3.1). All 6 user test steps passed:

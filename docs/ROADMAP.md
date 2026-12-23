@@ -259,5 +259,13 @@ Die Texte sind im Emulator vorhanden (String-ID 20 „Assign Slots“, 22–26,
 60; Tabelle bei Dateioffset `0x722106`, 61 Einträge × 12 Sprachen), der
 Eintrag wird im Menü nicht angezeigt. Noch offen: wo die Menüliste gebaut wird
 (Zeichenfunktionen `FUN_26E99C`, `FUN_270C24`) und warum der Eintrag fehlt;
-er kann von den Machern der CFW-Emulator-Variante absichtlich abgeschaltet
-sein, weil er dort nicht sauber funktioniert. Erst den Grund klären.
+Befund (2026-12-23): weder abgeschaltet noch versteckt. Kein Code des
+Emulators verwendet die String-IDs 20, 22–26 oder 60 (weder als Konstante an
+den Text-Getter `FUN_27E538` noch über die Item-Tabelle `0x94F914` oder die
+Tabellen ab `0x31EC30+0x1E8`); es gibt also weder Menüeintrag noch Auswahl-
+dialog. Die Texte sind Reste der gemeinsamen Texttabelle (PS1-Emulator). Cobras
+Zusatzcode liegt bei `0x3800..0x47D0` und betrifft das nicht. Umsetzung wäre
+eine neue Funktion: Menüeintrag + Dialog im Menü-Framework des Emulators,
+VMC-Dateien auflisten (`/savedata/vmc/`, `%s%s.VM2`), Karte zur Laufzeit
+tauschen inkl. Karten-Wechsel-Signal an das emulierte PS2 (sonst Gefahr für
+Spielstände), und Platz: in der nex-Cave sind nur noch 248 Bytes frei.

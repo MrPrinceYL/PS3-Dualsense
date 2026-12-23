@@ -286,5 +286,21 @@ Analyse auf Branch `feature/ps2-assign-slots` (2026-12-23):
 - PS-Menü: Seiten-Vtable `0x948A40` (Zeichnen `FUN_270C24`); Einträge im
   Modell `*(state+0x50)`: Anzahl `+8`, Item-IDs ab `+0xC`, Item → Text über
   `0x94F914`; die letzten zwei sind Debug-Einträge (0x13 „Debug Information“,
-  0x14 „Configuration“, nur mit Flag `+0xE6`). Offen: wo die Liste gebaut und
-  wo die Auswahl ausgeführt wird.
+  0x14 „Configuration“, nur mit Flag `+0xE6`).
+- Menü-Modell = Objekt `0x30700D0` (Vtable `0x949CB8`), Liste gebaut in
+  `FUN_27BD94`: 2 Spiel beenden, [4 Disc wechseln], 6 Controller-Einstellungen,
+  [7 Weitere Einstellungen], 8 Handbuch, 10/13 Zurücksetzen, 14 System aus,
+  16 Controller aus, 0x13, 0x14 (Debug). Platz bis `+0x5F` (21 Einträge), danach
+  Tastenmasken `+0x60`.
+- **Item-ID = Seiten-ID.** Kreuz im Hauptmenü (Seite 1, `FUN_278C1C`) ruft
+  `FUN_275E28(state, items[cursor])`, das auf diese Seite wechselt. Seiten-
+  Tabelle im Manager `0x306FA80+0x40+id*0x10` (Controller, Ansicht); 21 Seiten
+  (0..20), `0x15` = keine. Controller-Vtable: `+0x10` öffnen, `+0x28` PS,
+  `+0x30` Kreuz, `+0x38` Kreis, `+0x40/+0x48/+0x50/+0x58` hoch/runter/links/rechts
+  (Dispatcher `FUN_2795B8`); Ansicht `+0x20` zeichnen. Alle 21 Seiten-IDs sind
+  belegt: eine neue Seite braucht eine wiederverwendete ID oder einen Umbau des
+  Wächters `0x15`.
+- Seite 16 = „Controller ausschalten“ (öffnen `FUN_27816C`), relevant für das
+  Ausschalten beim Beenden.
+- Blocker: Platz für den Code (Seite mit Liste, Zeichnen, Tasten, VMC-Liste,
+  Sichern + Tausch). In der nex-Cave sind 248 Bytes frei.

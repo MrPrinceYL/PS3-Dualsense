@@ -269,3 +269,22 @@ eine neue Funktion: Menüeintrag + Dialog im Menü-Framework des Emulators,
 VMC-Dateien auflisten (`/savedata/vmc/`, `%s%s.VM2`), Karte zur Laufzeit
 tauschen inkl. Karten-Wechsel-Signal an das emulierte PS2 (sonst Gefahr für
 Spielstände), und Platz: in der nex-Cave sind nur noch 248 Bytes frei.
+
+Analyse auf Branch `feature/ps2-assign-slots` (2026-12-23):
+- Speicherkarten: zwei Slots à `0x840140` Bytes ab `*(TOC-0x7020)`: 8 MB
+  Kartenbild im RAM, Pfad bei `+0x840000`, Flags `+0x84013C` (Bit 0 eingelegt,
+  `0x10` geändert, `0x20` Schreiben läuft, `0x4` gesperrt, `0x80` nur lesen),
+  Zeit des letzten Schreibens `+0x840130`. Name je Slot in
+  `*(TOC-0x7008)+0x22E0+slot*0x100`.
+- `FUN_12A528(slot, 0, pfad, 0)`: Karte laden. `FUN_12A3E8(slot, 0)`: auswerfen.
+  `FUN_12ABC4(slot, name)`: auswerfen + `/savedata/vmc/<name>.VM2` laden,
+  `name = 0` nur auswerfen; nie aufgerufen (toter Code, fertige Tauschfunktion).
+- Zurückschreiben verzögert: `FUN_128CD0` schreibt eine geänderte Karte ganz
+  zurück, frühestens 1 s (79 800 000 Ticks) nach dem letzten Schreiben.
+  Auswerfen schreibt **nicht** zurück: vor jedem Tausch erst sichern, sonst
+  Datenverlust.
+- PS-Menü: Seiten-Vtable `0x948A40` (Zeichnen `FUN_270C24`); Einträge im
+  Modell `*(state+0x50)`: Anzahl `+8`, Item-IDs ab `+0xC`, Item → Text über
+  `0x94F914`; die letzten zwei sind Debug-Einträge (0x13 „Debug Information“,
+  0x14 „Configuration“, nur mit Flag `+0xE6`). Offen: wo die Liste gebaut und
+  wo die Auswahl ausgeführt wird.

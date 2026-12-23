@@ -97,9 +97,9 @@
 #define DS5K_USB_BACKEND     DS5K_K(0x356310)  /* vtable of a USB HID transport backend */
 #define DEFER_US             20000
 #define DEFER_ROUNDS         75                /* 1.5 s at most */
-#define IMPORT_US            500000
-#define IMPORT_ROUNDS        240               /* 2 min at most for BT to come up */
-#define IMPORT_SETTLE        4                 /* then 2 s for VSH to restore its keys */
+#define IMPORT_US            50000             /* a waking pad connects ~1 s after BT is up */
+#define IMPORT_ROUNDS        2400              /* 2 min at most for BT to come up */
+#define IMPORT_SETTLE        40                /* then 2 s for VSH to restore its keys */
 #define PULSE_GAP_MS         40                /* lightbar steps while charging only */
 #define DS5K_OPD_PM_FLAGS    DS5K_K(0x31AD70)  /* FUN_E59BC(vid, pid, f1, f2) */
 #define DS5K_OPD_LOCK        DS5K_K(0x512410)  /* FUN_135CC(mutex, 0) */
@@ -114,6 +114,8 @@
 #define DS5K_BT_WAKE         0x4008            /* as FUN_F07F8 for a wake-capable HID record: in the standby event filter */
 #define DS5K_BTDB_MUTEX_PP   DS5K_K(0x34CA10)  /* TOC entry: &mutex */
 #define DS5K_BTKEYS_P        DS5K_K(0x34CA18)  /* TOC entry: link key store */
+#define DS5K_BTTAB_P         DS5K_K(0x34D3E8)  /* TOC entry: link key table, 32 x {u64 addr, u32 flags, key[16], pad} (FUN_1104D8) */
+#define DS5K_BT_CONNECTED    0x1000            /* link key table flag: BT link up */
 #define DS5K_BTDB_P          DS5K_K(0x34CA20)  /* TOC entry: HID record store */
 
 #ifndef __ASSEMBLER__
@@ -204,9 +206,10 @@ struct ds5p_ctx {
 	u64 k;              /* ds5k's context (trace) */
 	u64 key_mac;        /* out: last address registered over USB ... */
 	u8  key[16];        /* ... and its link key (the PS2 emulator needs it) */
-	u64 keyed[DS5P_KNOWN];   /* in: addresses whose key the plugin keeps ... */
-	u8  ikey[DS5P_KNOWN][16];/* ... and those keys: registered once BT is up, so a
-	                          * pad paired in the PS2 emulator works in the XMB */
+	u64 keyed[DS5P_KNOWN];   /* in: every address whose key the plugin keeps ...
+	                          * (after the import: pads paired by cable this boot) */
+	u8  ikey[DS5P_KNOWN][16];/* ... and those keys: registered as soon as BT is up,
+	                          * before a waking pad connects, and again over VSH's */
 	u64 opd_import[3];
 	u32 n_import;       /* keys registered from ikey[] */
 	u32 import_left;    /* timer rounds left until BT is up (then IMPORT_SETTLE) */

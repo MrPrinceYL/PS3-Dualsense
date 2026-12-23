@@ -152,8 +152,10 @@ are kept.
    on `dev_hdd0`. More in [`recovery/`](recovery/).
 
 The plugin keeps the controllers paired over the cable in
-`/dev_hdd0/plugins/ds45pad/ds5_paired.bin`; the PS3 itself only remembers the
-link key, the plugin restores the rest on every boot.
+`/dev_hdd0/plugins/ds45pad/ds5_paired.bin` and their Bluetooth link keys in
+`ds5_keys.bin` (shared with PS2 games through `/dev_hdd0/tmp/ds5pads.bin`).
+It puts them back into the PS3 on every boot, early enough for a controller
+that switched the console on with its PS button.
 
 ---
 
@@ -170,7 +172,9 @@ loads two position-independent payloads into the kernel through Cobra:
   pressure, Sixaxis), sends rumble, player LEDs and lightbar colour, answers
   the battery query and enables the full PS menu.
 - **`ds5p`**: USB pairing through the kernel's own pairing manager (like a
-  DS3), the Bluetooth device record and wake flag, the attach hook, the
+  DS3), the Bluetooth link key, device record and wake flag (put back as soon
+  as Bluetooth starts, before a controller that woke the console connects),
+  the attach hook, the
   BT-to-USB handover (the USB pad takes the BT pad's registration handle, as
   the kernel's DS3 driver does, so the port stays), and charge-only mode with
   wake on the PS button.

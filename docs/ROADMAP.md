@@ -208,15 +208,29 @@ nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slo
 - Kein PS2-Spiel mit Vibration zur Hand: getestet mit einer temporären
   Tastenkombination über denselben Ausgabeweg (BT und Kabel), danach entfernt.
 
-## Offen: Aufwecken per PS-Taste (v3.1.6)
+## Aufwecken per PS-Taste (v3.1.7)
 
-- Fehlerbild: Die PS3 wacht auf, der Controller ist verbunden, keine Taste geht.
-  Nebenwirkung: Jedes solche Aufwecken gibt dem Controller einen neuen
-  Link-Key, den das Plugin nicht sieht. BT im PS2-Spiel geht danach erst nach
-  einer Kabelkopplung wieder.
-- Gemessen (Beobachtungs-Build, 50 ms): Der Controller verbindet sich etwa 1 s
+- Fehlerbild bis v3.1.6: Die PS3 wacht auf, der Controller ist verbunden,
+  keine Taste geht. Nebenwirkung: Jedes Aufwecken gab dem Controller einen
+  neuen Link-Key, den das Plugin nicht sah. BT im PS2-Spiel ging danach erst
+  nach einer Kabelkopplung wieder.
+- Ursache (Beobachtungs-Build, 50 ms): Der Controller verbindet sich etwa 1 s
   nach dem Laden von `ds5p`, bevor VSH den Schlüssel und `ds5p` den Datensatz
-  einträgt. Der Kernel koppelt ihn deshalb per BT neu, und ohne SDP-Datensatz
-  entsteht kein HID-Gamepad.
-- Drei Fix-Versuche sind gescheitert und wurden zurückgenommen. Details,
-  Belege und offene Fragen stehen in `docs/PITFALLS.md` (Abschnitt 3.1).
+  einträgt. Ohne Schlüssel koppelt der Kernel ihn per BT neu, ohne
+  SDP-Datensatz (`FUN_F1A6C`) entsteht kein HID-Gamepad.
+- Lösung:
+  - `ds5p_import` trägt Schlüssel (alle aus `ds5_keys.bin`, auch die aus dem
+    PS2-Emulator) und Datensatz ein, sobald die BT-Datenbank steht (Abfrage
+    alle 50 ms). Nach 2 s noch einmal, über das, was VSH wiederhergestellt hat.
+  - Ein Pad, das schon verbunden ist (Flag `0x1000` in der Schlüsseltabelle),
+    behält seinen Schlüssel.
+  - Danach wird `keyed[]` geleert. Es bedeutet wieder „in diesem Boot per
+    Kabel gekoppelt“ (`ds5p_need_key`), wie `nex_need_key` im Emulator. Das
+    erste Einstecken nach einem Neustart koppelt also neu und heilt einen
+    veralteten Schlüssel.
+  - Das Plugin (`key_sync`) übernimmt den Schlüssel eines verbundenen Pads
+    aus der Kernel-Tabelle in `ds5_keys.bin` und `ds5pads.bin`, falls der
+    Kernel doch einmal selbst neu koppelt.
+- Kernel-Schlüsseltabelle: `*(TOC 0x34D3E8)`, 32 × `{addr, flags, key[16]}`,
+  `0x8000` Schlüssel, `0x4000` Wecken, `0x1000` verbunden. Vorgeschichte und
+  gescheiterte Versuche: `docs/PITFALLS.md` (3.1).

@@ -39,7 +39,7 @@ A change is only done when the user has confirmed every relevant line:
 4. **USB pairing**: plug a pad in, press PS, unplug → it connects over BT.
    (`ds5p n_pair` must go up; a new key is in `ds5_keys.bin` **and** `/dev_hdd0/tmp/ds5pads.bin`.)
 5. Reboot, then turn the pad on → connects (records restored by ds5p).
-6. **Standby → wake with the PS button** (see section 3.1: KNOWN BROKEN in v3.1.6).
+6. **Standby → wake with the PS button**, twice in a row (section 3.1, fixed in v3.1.7).
 7. PS button menu: battery, "turn off controller", controller settings.
 8. **PS2 game over BT without the cable first** (cross pairing XMB → emulator).
 9. PS2 game, cable pairing inside the emulator → back in the XMB the pad
@@ -56,11 +56,19 @@ Items 4, 6, 8 and 9 are the ones that broke in December 2026. Never skip them.
 | Kernel BT link key table: `*(TOC 0x34D3E8)` = `0x40D910`, 32 × 32 bytes `{u64 addr; u32 flags; u8 key[16]; pad}`. Flags: `0x8000` key set, `0x4000` wake (standby filter, FUN_11215C), `0x1000` connected, `0x400`, `0x200`, low 7 bits = class (8 = gamepad) | VSH key restore after boot; kernel SSP pairing when a pad connects without a key (**silent new key!**); `ds5p_register` (USB pairing, emulator keys) via `FUN_F0708` → `FUN_1107F8` → `FUN_1104D8`; `put_record` sets `0x4008` | link key request handler (`FUN_10AA98`, ~`0x10B7BC`): key with `0x8000` → reply, else negative reply → the pad pairs again; connection accept `FUN_10A970` |
 | Kernel BT record store `*(TOC 0x34CA20)` (name, SDP HID record) | `ds5p put_record`, VSH | HID connect `FUN_F1A6C`: no SDP record → "BT: no SDP Info", **no HID gamepad is created** (pad linked, no input) |
 | `ds45pad/ds5_paired.bin` (BT addresses of pads paired by cable) | plugin `paired_save` from `ds5p paired[]` | plugin → `ds5p known[]` at boot |
-| `ds45pad/ds5_keys.bin` (24 B/pad: u64 addr + key) | plugin `netemu_save` on `ds5p n_pair` change; `netemu_import` (from ds5pads.bin) | plugin → `ds5p keyed/ikey` (v3.1.6: only keys new from the emulator) |
+| `ds45pad/ds5_keys.bin` (24 B/pad: u64 addr + key) | plugin `netemu_save` on `ds5p n_pair` change; `key_sync` (key of a *connected* pad in the kernel table, after ds5p's import); `netemu_import` (from ds5pads.bin) | plugin → `ds5p keyed/ikey`: all keys (v3.1.7; v3.1.6 passed only keys new from the emulator) |
 | `/dev_hdd0/tmp/ds5pads.bin` (8 × 0x218 emulator records: addr in LV2 key order, VID/PID r[8..9], key r+0x10, SDP) | plugin `netemu_save`; the emulator (`nex`) when the pad is paired by cable in a PS2 game | the PS2 emulator at game start; plugin `netemu_import` at boot |
 | VSH registry `/dev_flash2/etc/xRegistry.sys` `/setting/bt/controllerN/linkkey` (136 B, format unknown, **not** plain addr+key) | VSH | VSH key restore |
 | HID gamepad device (`**0x34BB60` +0x60/+0x68, vtable `0x356EA8`) | kernel attach, `ds5p` handover/charge-only/wake | VSH pad, games, `ds5k` |
 | ds5k ctx = `*(0x356EA8+0x68) - 0x28`; ds5p ctx = base + `DS5P_CTX_OFF` | payloads; the plugin writes `known/keyed/ikey` into the image before loading | plugin (`s_pctx` peeks), tools |
+
+**`ds5p keyed[]` has two meanings, one after the other** (this is what broke
+attempt 3): until the end of `ds5p_import` it is the plugin's key list (input).
+After that it means "paired by cable this boot", and `ds5p_need_key`
+(repair_thunk) skips the cable re-pairing for those pads. `ds5p_import` clears
+it at the end. Never leave boot keys in it: the cable would stop pairing, and
+a stale key could never heal. The emulator does the same (`nex_need_key`:
+keyed = paired in this session).
 
 **Invariant that must always hold:** the link key in the pad == the key in the
 kernel table at connect time == the key in `ds5_keys.bin` == the key in
@@ -68,9 +76,9 @@ kernel table at connect time == the key in `ds5_keys.bin` == the key in
 own BT pairing) breaks the PS2 emulator silently, while the XMB still works.
 That's why XMB-only testing hides the bug.
 
-## 3. Open bugs (known, not fixed)
+## 3. Bugs with a long history
 
-### 3.1 Wake from standby with the PS button (v3.1.6)
+### 3.1 Wake from standby with the PS button (broken until v3.1.6, fixed in v3.1.7)
 
 Symptom: the console wakes, the pad shows connected, no button works. Turning
 the pad off and on again fixes the XMB. **Side effect found 2026-12-22:** every
@@ -104,11 +112,24 @@ Attempts that failed (do not repeat them blindly):
      happened at all.
    Find out why before any new design.
 
-Before the next attempt, answer with evidence:
-- Which key does VSH restore and when (timeline vs. page scan enable)?
-- Does the USB pairing manager skip pads that already have a key in the table?
-- What does VSH do with a key that ds5p registers (`FUN_F9170` notification)?
-  Does it persist it?
+Why attempt 3 broke the cable pairing (proven in the code afterwards): it put
+every boot key into `keyed[]` and never cleared it, so `ds5p_need_key` said
+"key known" for every pad, the cable never paired again, and the stale file
+key stayed in the kernel.
+
+Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
+- `ds5p_import`: at the first round with BT ready (50 ms poll), each pad's record goes
+  in, and so does its key from `ds5_keys.bin` (via `ds5p_register`). Again after
+  `IMPORT_SETTLE` (40 × 50 ms = 2 s), over what VSH restored. A pad whose table entry has
+  `0x1000` (connected) keeps its key: that key is the one the pad has.
+- Then `keyed[]` is cleared (see the note in section 2).
+- Plugin `key_sync` (every 64 polls, only once `import_left == 0`): for our pads with flags
+  `0x8000 | 0x1000`, a key different from the file goes into `ds5_keys.bin` and
+  `ds5pads.bin`. Only connected entries, so a stale key VSH restored never gets into the
+  files.
+- The key bytes are identical in the table (entry +12..+27), in `ds5_keys.bin` and in
+  `ds5pads.bin` (r+0x10). Checked with the same checksum on all three.
+- ds5p code 0x1B18 (the debug traces in ds5p were removed to make room).
 
 ### 3.2 Things that are fine but look broken
 
@@ -117,7 +138,7 @@ Before the next attempt, answer with evidence:
 ## 4. Kernel payloads (ds5k, ds5p, nex)
 
 - Size limits: ds5k code < `DS5K_CTX_OFF` (0x1A00). ds5p code ≤ `DS5P_TPL_OFF`
-  (0x1B80; v3.1.6: ds5k 0x1990, ds5p 0x1B6C, only 0x14 bytes left). nex in
+  (0x1B80; v3.1.7: ds5k 0x1990, ds5p 0x1B18, ds5p has no trace calls left). nex in
   `0x4800..0x7E00` of the emulator text. `make` fails on overflow (good). GCC
   duplicates call sites (e.g. timer calls in two branches): restructure to one
   call. **`-Os` crashes this GCC.** Removing `trace()` calls frees ~0x20 bytes each.
@@ -192,6 +213,9 @@ Before the next attempt, answer with evidence:
   first state is never logged: log it explicitly when it matters).
 
 ## 8. History of user-visible breakage (most recent first)
+
+- v3.1.7 (2026-12-23): wake fix done right (section 3.1). All 6 user test steps passed:
+  pairing, wake ×2, PS2 BT without the cable, pairing in a PS2 game → XMB, wake again.
 
 - 2026-12-22: wake fix attempt 3 (early key registration + key_sync) broke USB pairing. Reverted to v3.1.6.
 - 2026-12-22: wake fix attempt 2 (records once the key exists) did not fix the wake. Reverted.

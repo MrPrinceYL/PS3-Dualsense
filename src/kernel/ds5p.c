@@ -85,7 +85,6 @@ long ds5p_handover(u64 ldd, u64 type, s64 idx, u64 info, u64 base)
 		sync();
 		CALL3(DS5K_OPD_BT_DROP, CALL3(DS5K_OPD_HID_REF, (u64)S32(t, DEV_ID), 0, 0), 1, 0);
 		pctx_of(base)->n_takeover++;
-		trace((struct ds5k_ctx *)pctx_of(base)->k, 'H', (u8)u, (u16)b, dev);
 		return 0;
 	}
 	/* no BT twin: like a DS3 on the cable, charge only until the PS button
@@ -96,16 +95,11 @@ long ds5p_handover(u64 ldd, u64 type, s64 idx, u64 info, u64 base)
 		if (*cnt)
 			(*cnt)--;                /* FUN_DBF34 counted it */
 		CALL3(DS5K_OPD_HGM_OPEN, dev, 0, 0);
-		trace((struct ds5k_ctx *)pctx_of(base)->k, 'C', (u8)u, 0, dev);
 		return 0;
 	}
 	pctx_of(base)->wake_dev = 0;
 normal:
-	{
-		long r = CALL4(DS5K_OPD_HGM_REG, ldd, type, (u64)idx, info);
-		trace((struct ds5k_ctx *)pctx_of(base)->k, 'R', (u8)idx, (u16)r, dev);
-		return r;
-	}
+	return CALL4(DS5K_OPD_HGM_REG, ldd, type, (u64)idx, info);
 }
 
 /* PS button on a pad that is off (from ds5k, timer context): register it.
@@ -136,7 +130,6 @@ long ds5p_attach(u64 ldd, s32 id, u64 base)
 	struct ds5p_ctx *c = pctx_of(base);
 	u8 info[64] __attribute__((aligned(8)));
 
-	trace((struct ds5k_ctx *)c->k, 'A', (u8)on_usb(id), (u16)id, ldd);
 	if (on_usb(id) && CALL3(DS5K_OPD_HID_INFO, (u64)id, (u64)info, 0) == 0 &&
 	    info[14] == 0x05 && info[15] == 0x4C && info[16] == 0x0C && info[17] == 0xE6) {
 		c->attach_obj = ldd;
@@ -219,7 +212,9 @@ __attribute__((noinline)) long ds5p_register(u64 addr, u64 cod, u64 name, u64 ke
 }
 
 /* Pairing manager, DualSense paired with this host already: pair it again
- * only if the plugin has no link key for it (from repair_thunk). */
+ * unless it was paired by cable this boot (from repair_thunk), as the PS2
+ * emulator does (nex_need_key). A fresh key on the first plug of a boot
+ * heals any stale one, and ds5p hands it over to the plugin. */
 long ds5p_need_key(u64 obj, u64 base)
 {
 	struct ds5p_ctx *c = pctx_of(base);
@@ -236,36 +231,60 @@ long ds5p_need_key(u64 obj, u64 base)
 	return 1;
 }
 
-/* timer: wait for the BT database (VSH sets it up after the plugin starts),
- * give VSH IMPORT_SETTLE rounds to restore its own keys, then put back the
- * records of the pads paired by cable and register the plugin's link keys (also of pads paired in the PS2 emulator) as a USB
- * pairing registers them */
+/* link key table flags of a pad, 0 if it has no entry */
+static u32 bt_flags(u64 mac)
+{
+	u64 t = U64(DS5K_BTTAB_P, 0);
+	int i;
+
+	for (i = 0; i < 32; i++, t += 32)
+		if (U64(t, 0) == mac && *(volatile u32 *)(t + 8))
+			return *(volatile u32 *)(t + 8);
+	return 0;
+}
+
+/* timer: wait for the BT database (VSH sets it up after the plugin starts).
+ * A pad that woke the console connects about a second after that, before
+ * VSH restores its keys and records: with no key the kernel pairs it again
+ * over BT (a key the PS2 emulator lacks), with no record no HID gamepad
+ * comes up. So each pad's record, and the key of its last pairing (by cable
+ * or in the PS2 emulator, from the plugin), go in as soon as the database is
+ * up, and again IMPORT_SETTLE rounds later over what VSH restored. The key
+ * of a pad that is connected stays: it is the one that pad has. */
 void ds5p_import(u64 arg, u64 base)
 {
 	struct ds5p_ctx *c = pctx_of(base);
-	int ready = B8(U64(DS5K_BT_READY_P, 0), 0), i;
+	int ready = B8(U64(DS5K_BT_READY_P, 0), 0), first, i;
 	u64 a;
 
 	(void)arg;
 	if (!c->import_left)
 		return;
-	if (ready && c->import_left > IMPORT_SETTLE)
+	first = ready && c->import_left > IMPORT_SETTLE;
+	if (first)
 		c->import_left = IMPORT_SETTLE;
-	if (--c->import_left) {
-		CALL3(DS5K_OPD_TIMER, IMPORT_US, (u64)c->opd_import, 0);
-		return;
-	}
+	else if (--c->import_left)
+		goto again;
 	for (i = 0; ready && i < DS5P_KNOWN; i++) {
 		if (c->known[i]) {          /* paired by cable: the kernel keeps only the key */
 			put_record(c->known[i], base);
 			c->n_fix++;
 		}
-		if (!c->keyed[i] || !(U64(c->ikey[i], 0) | U64(c->ikey[i], 8)))
+		a = c->keyed[i];
+		if (!a || !(U64(c->ikey[i], 0) | U64(c->ikey[i], 8)) ||
+		    (bt_flags(a) & DS5K_BT_CONNECTED))
 			continue;
-		a = c->keyed[i] << 16;           /* 6 bytes, high first */
+		a <<= 16;                   /* 6 bytes, high first */
 		if (ds5p_register((u64)&a, 0x002508, 0, (u64)c->ikey[i], base) == 0)
 			c->n_import++;
 	}
+	if (!first) {
+		for (i = 0; i < DS5P_KNOWN; i++)    /* from now on: paired by cable this boot */
+			c->keyed[i] = 0;
+		return;
+	}
+again:
+	CALL3(DS5K_OPD_TIMER, IMPORT_US, (u64)c->opd_import, 0);
 }
 
 static u32 branch(u64 from, u64 to, int link)

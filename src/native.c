@@ -29,6 +29,7 @@
 
 #define K(x)                 (0x8000000000000000ULL + (x))
 #define HGM_MGR_PP           K(0x34BB60)  /* TOC entry: &manager pointer   */
+#define BT_KEYTAB_PP         K(0x34D3E8)  /* TOC entry: BT link key table  */
 #define HGM_DEV_ARRAY        0x60         /* manager: device pointer array */
 #define HGM_MAX_DEV          16
 #define HGM_DEV_VTABLE       K(0x356EA8)  /* HID gamepad device class      */
@@ -141,19 +142,18 @@ void native_poll(void)
  * settings; the patched emulator (tools/netemu_patch.py) appends the
  * records in DS45_NETEMU_FILE, so the pads paired by cable connect there
  * too. A record is the emulator's long format (0x218 bytes): address as
- * LV2 keys it, VID/PID, flags, link key, SDP HID record. LV2 does not keep
- * the link key readable, so ds5p hands over the one of each USB pairing
- * and DS45_KEYS_FILE keeps it (address, key: 24 bytes per pad). The file
- * always holds DS5P_KNOWN records (empty ones zero): a pad paired by cable
- * in the emulator goes into a free one (src/kernel/nex.c), and at the next
- * boot netemu_import takes its key into DS45_KEYS_FILE and ds5p registers
- * it (that key only), so a pad paired on either side works on both. */
+ * LV2 keys it, VID/PID, flags, link key, SDP HID record. ds5p hands over
+ * the key of each USB pairing and DS45_KEYS_FILE keeps it (address, key: 24
+ * bytes per pad); key_sync also takes a key the kernel made itself (a pad
+ * paired again over BT). The file always holds DS5P_KNOWN records (empty
+ * ones zero): a pad paired by cable in the emulator goes into a free one
+ * (src/kernel/nex.c), and at the next boot netemu_import takes its key into
+ * DS45_KEYS_FILE. ds5p registers every key of that file once BT is up, so a
+ * pad paired on either side works on both. */
 #define NE_REC   0x218
 #define KEY_REC  24
 
 static uint8_t s_nebuf[DS5P_KNOWN * NE_REC];   /* DS45_NETEMU_FILE */
-static uint8_t s_newkeys[DS5P_KNOWN * KEY_REC]; /* keys netemu_import took this boot */
-static int     s_nnew;
 
 /* Pads paired in the PS2 emulator: their key from DS45_NETEMU_FILE into
  * DS45_KEYS_FILE (before netemu_save rewrites the file). A pad holds one
@@ -191,11 +191,6 @@ static void netemu_import(void)
 			memcpy(keys + KEY_REC * k, &mac, 8);
 		}
 		memcpy(keys + KEY_REC * k + 8, r + 0x10, 16);
-		if (s_nnew < DS5P_KNOWN) {
-			memcpy(s_newkeys + KEY_REC * s_nnew, &mac, 8);
-			memcpy(s_newkeys + KEY_REC * s_nnew + 8, r + 0x10, 16);
-			s_nnew++;
-		}
 		changed++;
 	}
 	if (!changed || cellFsOpen(DS45_KEYS_FILE, CELL_FS_O_WRONLY | CELL_FS_O_CREAT |
@@ -254,17 +249,21 @@ void native_load_kernel(void)
 	}
 	memcpy(s_tpl, img + DS5P_TPL_OFF, sizeof s_tpl);
 	netemu_import();
-	{	/* only keys new from the PS2 emulator go into the kernel: VSH keeps
-		 * the others and hands them over itself (a key put into the kernel
-		 * replaces VSH's; a stale one there broke BT). A pad on the cable
-		 * is paired again otherwise, as a DS3, so a stale key heals. */
+	{	/* every key the plugin keeps goes into the kernel as soon as BT is
+		 * up (ds5p_import): the key of each pad's last pairing, by cable or
+		 * in the PS2 emulator. A pad that wakes the console connects before
+		 * VSH restores its keys; without one the kernel pairs it again over
+		 * BT. key_sync keeps the file in step with the kernel's table. */
 		struct ds5p_ctx *c = (struct ds5p_ctx *)(img + DS5P_CTX_OFF);
-		int k;
+		static uint8_t keys[DS5P_KNOWN * KEY_REC];
+		int k, nk = ds45_read_file(DS45_KEYS_FILE, (char *)keys, sizeof keys);
+
+		nk = nk > 0 ? nk / KEY_REC : 0;
 		memset(c->keyed, 0, sizeof c->keyed);
 		memset(c->ikey, 0, sizeof c->ikey);
-		for (k = 0; k < s_nnew; k++) {
-			memcpy(&c->keyed[k], s_newkeys + KEY_REC * k, 8);
-			memcpy(c->ikey[k], s_newkeys + KEY_REC * k + 8, 16);
+		for (k = 0; k < nk; k++) {
+			memcpy(&c->keyed[k], keys + KEY_REC * k, 8);
+			memcpy(c->ikey[k], keys + KEY_REC * k + 8, 16);
 		}
 	}
 	/* the pads paired by cable before: the kernel keeps only their link key
@@ -321,23 +320,94 @@ static void paired_save(void)
 }
 
 
+static uint8_t s_keys[DS5P_KNOWN * KEY_REC];      /* DS45_KEYS_FILE */
+static int     s_nkeys = -1;
+
+/* a pad's key into s_keys and the file; 1 if it changed */
+static int key_put(uint64_t mac, const uint8_t *key)
+{
+	uint64_t written;
+	int i, fd;
+
+	for (i = 0; i < s_nkeys && memcmp(s_keys + KEY_REC * i, &mac, 8); i++)
+		;
+	if (i < s_nkeys && !memcmp(s_keys + KEY_REC * i + 8, key, 16))
+		return 0;
+	if (i == s_nkeys) {
+		if (s_nkeys == DS5P_KNOWN) {              /* drop the oldest */
+			memmove(s_keys, s_keys + KEY_REC, KEY_REC * (DS5P_KNOWN - 1));
+			s_nkeys--;
+		}
+		i = s_nkeys++;
+	}
+	memcpy(s_keys + KEY_REC * i, &mac, 8);
+	memcpy(s_keys + KEY_REC * i + 8, key, 16);
+	if (cellFsOpen(DS45_KEYS_FILE, CELL_FS_O_WRONLY | CELL_FS_O_CREAT |
+	               CELL_FS_O_TRUNC, &fd, NULL, 0) == CELL_FS_SUCCEEDED) {
+		cellFsWrite(fd, s_keys, (uint64_t)s_nkeys * KEY_REC, &written);
+		cellFsClose(fd);
+	}
+	return 1;
+}
+
+/* The kernel's link key table (FUN_1104D8): 32 x {u64 address, u32 flags,
+ * key[16], pad}; flag 0x8000 key set, 0x1000 BT link up. The key of one of
+ * our pads that is connected is the key that pad has: take it when it
+ * differs from the file (the kernel paired the pad again over BT, which the
+ * plugin does not see), so the PS2 emulator gets it too. Only after ds5p's
+ * import (import_left 0): until then VSH may still restore older keys. */
+static int key_sync(void)
+{
+	uint64_t t, a, w[3];
+	uint8_t key[16];
+	int i, k, changed = 0;
+
+	if ((uint32_t)lv2_peek(s_pctx + offsetof(struct ds5p_ctx, n_import)))   /* low word: import_left */
+		return 0;
+	t = lv2_peek(BT_KEYTAB_PP);
+	if (!is_kptr(t))
+		return 0;
+	for (i = 0; i < 32; i++, t += 32) {
+		a = lv2_peek(t);
+		if (!a)
+			continue;
+		for (k = 0; k < s_nknown && s_known[k] != a; k++)
+			;
+		if (k == s_nknown) {
+			for (k = 0; k < s_nkeys && memcmp(s_keys + KEY_REC * k, &a, 8); k++)
+				;
+			if (k == s_nkeys)
+				continue;
+		}
+		w[0] = lv2_peek(t + 8);                   /* flags in the high word */
+		if ((w[0] & 0x0000900000000000ULL) != 0x0000900000000000ULL)
+			continue;                         /* no key, or not connected */
+		w[1] = lv2_peek(t + 16);
+		w[2] = lv2_peek(t + 24);
+		if (!((w[0] & 0xFFFFFFFFULL) | w[1] | w[2] >> 32))
+			continue;
+		memcpy(key, (uint8_t *)w + 4, 16);        /* entry bytes 12..27 */
+		changed |= key_put(a, key);
+	}
+	return changed;
+}
+
 static void netemu_save(void)
 {
-	static uint8_t keys[DS5P_KNOWN * KEY_REC];
-	static int s_nkeys = -1;
+	static uint32_t s_tick;
 	static uint32_t s_npair;
 	uint8_t *buf = s_nebuf;
-	uint64_t mac, q;
+	uint64_t mac;
 	uint32_t np;
 	uint16_t sdp_len;
-	int i, j, n, fd, changed = 0;
+	int j, n, fd, changed = 0;
 	uint64_t written;
 	uint8_t *r;
 
 	if (!s_pctx)
 		return;
 	if (s_nkeys < 0) {
-		n = ds45_read_file(DS45_KEYS_FILE, (char *)keys, sizeof keys);
+		n = ds45_read_file(DS45_KEYS_FILE, (char *)s_keys, sizeof s_keys);
 		s_nkeys = n > 0 ? n / KEY_REC : 0;
 		changed = 1;                              /* write once per boot */
 	}
@@ -346,40 +416,27 @@ static void netemu_save(void)
 		s_npair = np;
 		mac = lv2_peek(s_pctx + offsetof(struct ds5p_ctx, key_mac));
 		if (mac) {
-			for (i = 0; i < s_nkeys && memcmp(keys + KEY_REC * i, &mac, 8); i++)
-				;
-			if (i == s_nkeys) {
-				if (s_nkeys == DS5P_KNOWN) {      /* drop the oldest */
-					memmove(keys, keys + KEY_REC, KEY_REC * (DS5P_KNOWN - 1));
-					s_nkeys--;
-				}
-				i = s_nkeys++;
-			}
-			memcpy(keys + KEY_REC * i, &mac, 8);
-			q = lv2_peek(s_pctx + offsetof(struct ds5p_ctx, key));
-			memcpy(keys + KEY_REC * i + 8, &q, 8);
-			q = lv2_peek(s_pctx + offsetof(struct ds5p_ctx, key) + 8);
-			memcpy(keys + KEY_REC * i + 16, &q, 8);
-			if (cellFsOpen(DS45_KEYS_FILE, CELL_FS_O_WRONLY | CELL_FS_O_CREAT |
-			               CELL_FS_O_TRUNC, &fd, NULL, 0) == CELL_FS_SUCCEEDED) {
-				cellFsWrite(fd, keys, (uint64_t)s_nkeys * KEY_REC, &written);
-				cellFsClose(fd);
-			}
-			changed = 1;
+			uint64_t k2[2];
+
+			k2[0] = lv2_peek(s_pctx + offsetof(struct ds5p_ctx, key));
+			k2[1] = lv2_peek(s_pctx + offsetof(struct ds5p_ctx, key) + 8);
+			changed |= key_put(mac, (const uint8_t *)k2);
 		}
 	}
+	if ((++s_tick & 63) == 0)
+		changed |= key_sync();
 	sdp_len = (uint16_t)((s_tpl[0x76] << 8) | s_tpl[0x77]);
 	if (!changed || !sdp_len || sdp_len > NE_REC - 0x22 || 0x78 + sdp_len > DS5P_TPL_SIZE)
 		return;
 	memset(buf, 0, sizeof s_nebuf);
 	for (n = 0, j = s_nkeys - 1; j >= 0; j--) {        /* newest first */
 		r = buf + NE_REC * n++;
-		memcpy(&mac, keys + KEY_REC * j, 8);
+		memcpy(&mac, s_keys + KEY_REC * j, 8);
 		r[1] = (uint8_t)(mac >> 16); r[2] = (uint8_t)(mac >> 8); r[3] = (uint8_t)mac;
 		r[4] = (uint8_t)(mac >> 24); r[6] = (uint8_t)(mac >> 40); r[7] = (uint8_t)(mac >> 32);
 		r[8] = 0x05; r[9] = 0x4C; r[10] = 0x0C; r[11] = 0xE6;
 		r[12] = 0x40;                                 /* as the emulator's own pads */
-		memcpy(r + 0x10, keys + KEY_REC * j + 8, 16);
+		memcpy(r + 0x10, s_keys + KEY_REC * j + 8, 16);
 		r[0x20] = (uint8_t)(sdp_len >> 8); r[0x21] = (uint8_t)sdp_len;
 		memcpy(r + 0x22, s_tpl + 0x78, sdp_len);
 	}

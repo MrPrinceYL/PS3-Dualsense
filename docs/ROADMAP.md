@@ -234,3 +234,30 @@ nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slo
 - Kernel-Schlüsseltabelle: `*(TOC 0x34D3E8)`, 32 × `{addr, flags, key[16]}`,
   `0x8000` Schlüssel, `0x4000` Wecken, `0x1000` verbunden. Vorgeschichte und
   gescheiterte Versuche: `docs/PITFALLS.md` (3.1).
+
+## Offen (geplant)
+
+### Akku-Meldung „fast leer“ beim Verbinden (behoben)
+
+Nach dem Verbinden ist der Akkustand im Slot 0, bis der erste lange Report
+(USB `0x01`, BT `0x31`) das Statusbyte liefert. Fragt VSH oder der Emulator
+vorher per ioctl 4, antworteten ds5k/nex mit Stufe 1 („fast leer“); daher nur
+manchmal. Fix: bis zum ersten Statusbyte keine Antwort (`-1`, wie der Kernel
+ohne ds5k), in `ds5k.c` und `nex.c` gleich.
+
+### Controller geht beim Start/Beenden des PS2-Emulators aus
+
+Der Emulator läuft in einer eigenen LPAR; beim Wechsel XMB ↔ Emulator wird
+die BT-Verbindung getrennt und der Pad muss per PS-Taste neu verbunden werden.
+Noch nicht analysiert: wer trennt (HCI Disconnect, Kandidaten mit Grund 0x13
+um `0x10E1B0`, `0x10F114`, `0x111BCC`, `0x1122FC` in LV2) und ob der Pad
+danach von der PS3 aus wieder angebunden werden kann (Page wie beim Aufwecken).
+
+### „Steckplätze zuordnen“ im PS-Menü des PS2-Emulators
+
+Die Texte sind im Emulator vorhanden (String-ID 20 „Assign Slots“, 22–26,
+60; Tabelle bei Dateioffset `0x722106`, 61 Einträge × 12 Sprachen), der
+Eintrag wird im Menü nicht angezeigt. Noch offen: wo die Menüliste gebaut wird
+(Zeichenfunktionen `FUN_26E99C`, `FUN_270C24`) und warum der Eintrag fehlt;
+er kann von den Machern der CFW-Emulator-Variante absichtlich abgeschaltet
+sein, weil er dort nicht sauber funktioniert. Erst den Grund klären.

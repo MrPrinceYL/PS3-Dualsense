@@ -928,6 +928,8 @@ long nex_ioctl(u64 dev, u64 cmd, u64 a, u64 b, u64 cc)
 	}
 	if ((u8)cmd == 4 && a && b == 1) {   /* battery, one byte, DS3 format */
 		u8 st, lv, v = 0;
+		if (s && !(s->usb | s->ext))     /* no long report (status byte) yet: */
+			s = 0;                   /* no answer, as ds5k */
 		if (s) {
 			st = s->battery >> 4;
 			lv = s->battery & 0xF;

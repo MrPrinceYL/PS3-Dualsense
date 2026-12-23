@@ -135,6 +135,11 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
 
 - Holding the power button for 10 s (hard off) can lose the pairing. Pair again; nothing is broken.
 
+- Battery (ioctl 4): the status byte only comes with the long reports (USB `0x01`,
+  BT `0x31`). A slot is reset to 0 on connect, so an answer before the first long
+  report reads as "battery almost empty". ds5k and nex answer `-1` (no answer, as the
+  kernel without ds5k) until `usb | ext` is set. Keep both in step.
+
 ## 4. Kernel payloads (ds5k, ds5p, nex)
 
 - Size limits: ds5k code < `DS5K_CTX_OFF` (0x1A00). ds5p code ≤ `DS5P_TPL_OFF`
@@ -214,6 +219,8 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
 
 ## 8. History of user-visible breakage (most recent first)
 
+- 2026-12-23: false "battery almost empty" notice right after a BT connect (XMB and
+  PS2), a race with the first long report. Fixed in ds5k and nex (section 3.2).
 - v3.1.7 (2026-12-23): wake fix done right (section 3.1). All 6 user test steps passed:
   pairing, wake ×2, PS2 BT without the cable, pairing in a PS2 game → XMB, wake again.
 

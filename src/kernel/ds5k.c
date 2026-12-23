@@ -358,10 +358,15 @@ long ds5k_ioctl(u64 dev, u64 cmd, u64 a, u64 b, u64 cc, u64 base)
 		return 0;
 	}
 	/* battery (ioctl 4, one byte), DS3 format: 0..5, 0xEE charging,
-	 * 0xEF full; the kernel answers it only for Move-like pads */
+	 * 0xEF full; the kernel answers it only for Move-like pads. The status
+	 * byte comes with the long reports only (USB 0x01, BT 0x31): until the
+	 * first one no answer, as the kernel gives (a 0 there read as "battery
+	 * almost empty" right after connecting). */
 	if ((u8)cmd == 4 && a && b == 1 && is_ds(dev)) {
 		struct ds5k_slot *s = slot_of(c, dev, 0);
 		u8 st, lv, v = 0;
+		if (s && !(s->usb | s->ext))
+			s = 0;
 		if (s) {
 			st = s->battery >> 4;
 			lv = s->battery & 0xF;

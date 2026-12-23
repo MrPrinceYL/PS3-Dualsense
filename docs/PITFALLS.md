@@ -58,6 +58,8 @@ Items 4, 6, 8 and 9 are the ones that broke in December 2026. Never skip them.
 | `ds45pad/ds5_paired.bin` (BT addresses of pads paired by cable) | plugin `paired_save` from `ds5p paired[]` | plugin → `ds5p known[]` at boot |
 | `ds45pad/ds5_keys.bin` (24 B/pad: u64 addr + key) | plugin `netemu_save` on `ds5p n_pair` change; `key_sync` (key of a *connected* pad in the kernel table, after ds5p's import); `netemu_import` (from ds5pads.bin) | plugin → `ds5p keyed/ikey`: all keys (v3.1.7; v3.1.6 passed only keys new from the emulator) |
 | `/dev_hdd0/tmp/ds5pads.bin` (8 × 0x218 emulator records: addr in LV2 key order, VID/PID r[8..9], key r+0x10, SDP) | plugin `netemu_save`; the emulator (`nex`) when the pad is paired by cable in a PS2 game | the PS2 emulator at game start; plugin `netemu_import` at boot |
+| `/dev_hdd0/tmp/ds5vmc.bin` (16 × 64 B: names of `/dev_hdd0/savedata/vmc/*.VM2` without `.VM2`, sorted, zero padded) | plugin `vmc_save` (every ~256 polls, written only on change) | nex PS menu "Assign Slots" when a slot is chosen (`vmc_read`) |
+| `NEX_STATE+0x70` (`struct state.vmc`, the last 8 bytes of the 0x78-byte state) | nex `vmc_get` (heap block, the menu's malloc) | nex PS menu hooks (`.vtext`) |
 | VSH registry `/dev_flash2/etc/xRegistry.sys` `/setting/bt/controllerN/linkkey` (136 B, format unknown, **not** plain addr+key) | VSH | VSH key restore |
 | HID gamepad device (`**0x34BB60` +0x60/+0x68, vtable `0x356EA8`) | kernel attach, `ds5p` handover/charge-only/wake | VSH pad, games, `ds5k` |
 | ds5k ctx = `*(0x356EA8+0x68) - 0x28`; ds5p ctx = base + `DS5P_CTX_OFF` | payloads; the plugin writes `known/keyed/ikey` into the image before loading | plugin (`s_pctx` peeks), tools |
@@ -189,6 +191,17 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
 - Install only with `ps2_netemu/make_ps2_netemu.py` (backup, SHA-1 check of
   the original, patch, sign, decrypt-verify, upload). Never commit Sony
   binaries or keys. Restore: `--restore`.
+
+- PS menu "Assign Slots" (branch `feature/ps2-assign-slots`): code in `.vtext` at
+  `0x290100` (zero tail of the text segment, measured unused; `nexvmc.bin`, patch M).
+  It only touches the menu: page-1 vtable (enter/confirm/back) and the item
+  text call `0x270CE4`; nex.bin itself stays byte-identical, the BT/report path is
+  untouched. Swap only through `FUN_12ABC4` (it flushes first, -1 while a card is
+  being written). Never put one card in both slots (two RAM copies overwrite each
+  other's saves). `NEX_STATE` (0x78 bytes) is now full.
+- A heavy observation (128 uncached reads per report in `nex_report`) coincided
+  with BT not working in PS2 games once (2026-12-23); not proven, but keep
+  observation code out of the report path.
 
 ## 6. Plugin (VSH sprx)
 

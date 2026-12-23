@@ -22,7 +22,8 @@ EV = {1: 'BOOT   pid=%(a)04x addr=%(b)012x   (key from ds5pads.bin)',
       16: 'REG    idx<<24|transport<<16|wake<<8|ds=%(a)08x cable addr=%(b)012x',
       17: 'TWIN?  idx<<24|reason=%(a)08x addr=%(b)012x   (1 unreg, 2 no 0x15, 3 no handle, 4 other address)',
       18: 'PSWAKE ps<<8|twin=%(a)04x addr=%(b)012x   (charging pad registers)',
-      19: 'ATTACH left<<16|id=%(a)08x cable addr=%(b)012x   (USB DualSense attach)'}
+      19: 'ATTACH left<<16|id=%(a)08x cable addr=%(b)012x   (USB DualSense attach)',
+      20: 'VMC    slot<<24|card<<16|ret=%(a)08x   (PS menu Assign Slots: card FF = remove, ret ffff = being written)'}
 
 
 def main(src):

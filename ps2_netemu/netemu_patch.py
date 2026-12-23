@@ -21,6 +21,11 @@
      report 0x31), battery, PS button, over BT and USB; the BT read takes
      the extended report the pad then sends (too long for the emulator's
      buffer); LEDs follow the port of the emulator's pad manager. Log: /dev_hdd0/tmp/ds5ne.log (tools/ds5ne_log.py).
+  M  PS menu "Assign Slots" (nexvmc.bin, nex.c end, in the zero tail of the
+     text segment): the emulator has the strings and the card swap
+     (FUN_12ABC4) but no entry; the main menu page gets one (vtable hooks:
+     enter, confirm, back; item text at 0x270CE4). Card names from
+     /dev_hdd0/tmp/ds5vmc.bin (the plugin lists /dev_hdd0/savedata/vmc).
 
 Code goes into a zero gap of the text segment (Cobra's own netemu code ends
 at 0x47D0). Usage: python netemu_patch.py in.elf out.elf (make_ps2_netemu.py does it all)"""
@@ -51,6 +56,17 @@ REC = 0x218
 NEX = next(p for p in (os.path.join(HERE, 'nex.bin'),                          # release zip
                        os.path.join(HERE, '..', 'src', 'kernel', 'nex.bin'))   # repo
            if os.path.exists(p))
+NEXVMC = next(p for p in (os.path.join(HERE, 'nexvmc.bin'),                    # release zip
+                          os.path.join(HERE, '..', 'src', 'kernel', 'nexvmc.bin'))   # repo
+              if os.path.exists(p))
+# zero tail of the text segment (its code ends at 0x2900A8; no code, TOC or
+# pointer refers to it; measured untouched while a game runs): nexvmc.bin
+# (src/kernel/nex.ld .vtext) and its OPDs
+ZERO_TAIL, NEXVMC_BASE, NEXVMC_END = 0x2900AC, 0x290100, 0x2FF940
+MENU_VT = ((0x949A78 + 0x10, 0x747188),   # main menu page: enter (FUN_277A04)
+           (0x949A78 + 0x30, 0x747338),   #   confirm (FUN_278C1C)
+           (0x949A78 + 0x38, 0x747050))   #   back (FUN_277518)
+TEXT_SITE, TEXT_FN = 0x270CE4, 0x27E538   # FUN_270C24 (menu draw): bl FUN_27E538, item text
 PADTYPE = 0x4C40                      # copy of the pad type table, DualSense added
 NEX_BASE, NEX_END = 0x4D20, 0x7E00    # src/kernel/nex.ld
 # pad type table of the emulator's pad module (FUN_BC168 and others, only
@@ -277,7 +293,24 @@ def main(src, dst):
     assert r32(KEY_SITE) == branch_word(KEY_SITE, MEMSET) | 1
     w32(KEY_SITE, branch_word(KEY_SITE, ent[10]) | 1)
 
+    # -- M: PS menu "Assign Slots" ---------------------------------------------
+    vmc = open(NEXVMC, 'rb').read()
+    vent = struct.unpack('>4Q', vmc[:32])        # enter, confirm, back, text thunk
+    vopd = (NEXVMC_BASE + len(vmc) + 15) & ~15
+    assert elf[TEXT_OFF + ZERO_TAIL:TEXT_OFF + NEXVMC_END] == bytes(NEXVMC_END - ZERO_TAIL)
+    assert vopd + 16 * len(MENU_VT) <= NEXVMC_END
+    assert all(NEXVMC_BASE <= e < NEXVMC_BASE + len(vmc) for e in vent)
+    elf[TEXT_OFF + NEXVMC_BASE:TEXT_OFF + NEXVMC_BASE + len(vmc)] = vmc
+    for k, (slot, orig) in enumerate(MENU_VT):
+        o = DATA_SEG[1] + slot - DATA_SEG[0]
+        assert struct.unpack('>Q', elf[o:o + 8])[0] == orig
+        elf[TEXT_OFF + vopd + 16 * k:TEXT_OFF + vopd + 16 * k + 16] = struct.pack('>QQ', vent[k], TOC)
+        elf[o:o + 8] = struct.pack('>Q', vopd + 16 * k)
+    assert r32(TEXT_SITE) == branch_word(TEXT_SITE, TEXT_FN) | 1
+    w32(TEXT_SITE, branch_word(TEXT_SITE, vent[3]) | 1)
+
     open(dst, 'wb').write(elf)
+    print('menu %#x..%#x, opd %#x' % (NEXVMC_BASE, NEXVMC_BASE + len(vmc), vopd))
     print('code %#x..%#x, opd %#x, tpl %#x, nex %#x..%#x (%d bytes free)' %
           (CAVE, CAVE + len(code), opd_va, NEX_TPL, NEX_BASE, NEX_BASE + len(nex),
            NEX_END - NEX_BASE - len(nex)))

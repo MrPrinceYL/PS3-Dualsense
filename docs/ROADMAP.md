@@ -306,3 +306,31 @@ Analyse auf Branch `feature/ps2-assign-slots` (2026-12-23):
   des Textsegments `0x2900AC..0x2FF940` (~450 KB, Segment RWX laut ELF). Kein
   Code- oder TOC-Verweis darauf; gemessen (Beobachtungs-nex, 2026-12-23,
   16 volle Durchläufe während eines Spiels): blieb komplett Null.
+
+Stufe 1 umgesetzt und getestet (2026-12-23, Branch `feature/ps2-assign-slots`):
+nex-Abschnitt `.vtext` bei `0x290100` (`nexvmc.bin`, Patch M in
+`netemu_patch.py`). Hooks: Seite-1-Vtable `+0x10` öffnen, `+0x30` Kreuz,
+`+0x38` Kreis, Text-Aufruf `0x270CE4`. Eintrag „Steckplätze zuordnen“ vor
+„Controller-Einstellungen“ (nur bei `.VM2`-Karten, nicht bei PS2 Classics mit
+`.VME`), Liste Steckplatz 1/2 (mit Kartenname) → Karten + „Entfernen“ →
+`FUN_12ABC4`. Kartennamen schreibt das Plugin nach `/dev_hdd0/tmp/ds5vmc.bin`
+(der Emulator kann keine Ordner lesen). Optik: normale Menüliste.
+
+Ziel laut Nutzer: Optik 1:1 wie der PS1-Emulator. Befund `ps1_netemu` 4.84
+(gleiche Texttabelle, aber anderes Menü-Framework):
+- Ordner-Scan-Thread `FUN_1261F8`: `/dev_hdd0/savedata/vmc`, Dateien (Typ 2),
+  Name ohne führendes `_`, Endung `VM1`, bis 0x800 Karten, Datensätze à
+  0x128 Bytes (`*(TOC-0x7148)`): Typ, Größe in KB (`FUN_143020`: 120 bzw.
+  8000), Markierung Steckplatz (`+8`: 0/1, 2 = keiner; Vergleich mit den
+  Pfaden `*(TOC-0x7254)`/`-0x7250`), Zeitstempel `+0x10`, Anzeigename `+0x18`
+  (mit „...“ auf Breite gekürzt), Name `+0x99`, Icon-Farben `+0x11A..+0x121`.
+  Sortiert nach Zeitstempel, neueste zuerst (Indexliste `*(TOC-0x7144)`).
+- Kartenbibliothek `FUN_143020`/`FUN_1437BC`/`FUN_14354C`…: liest PS1- und
+  PS2-Kartendateisysteme (freier Platz, Icon-Daten).
+- Eigener Sprite-Renderer (`FUN_1367A8(x, y, w, h, Ebene, Sprite)`,
+  `FUN_1368B0`, Texturatlas), Kartenliste mit 6 sichtbaren Zeilen und
+  Scrollen (Zustand 7 in `FUN_134088`), Zeile: Icon (eingefärbt), Name,
+  „x KB / 120 KB“ bzw. „---“ (`FUN_12B490`).
+- Tausch `FUN_122AC8(slot, name)` (hängt `.VM1` an, `FUN_EC5D0`).
+Nichts davon existiert im PS2-Emulator: Renderer, Atlas, Kartenbibliothek und
+Scan müssten für Optik 1:1 neu gebaut werden.

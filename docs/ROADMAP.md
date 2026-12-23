@@ -302,5 +302,7 @@ Analyse auf Branch `feature/ps2-assign-slots` (2026-12-23):
   Wächters `0x15`.
 - Seite 16 = „Controller ausschalten“ (öffnen `FUN_27816C`), relevant für das
   Ausschalten beim Beenden.
-- Blocker: Platz für den Code (Seite mit Liste, Zeichnen, Tasten, VMC-Liste,
-  Sichern + Tausch). In der nex-Cave sind 248 Bytes frei.
+- Platz: in der nex-Cave sind 248 Bytes frei. Kandidat: Nullbereich am Ende
+  des Textsegments `0x2900AC..0x2FF940` (~450 KB, Segment RWX laut ELF). Kein
+  Code- oder TOC-Verweis darauf; gemessen (Beobachtungs-nex, 2026-12-23,
+  16 volle Durchläufe während eines Spiels): blieb komplett Null.

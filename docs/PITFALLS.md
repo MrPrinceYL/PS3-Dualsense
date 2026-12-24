@@ -188,7 +188,7 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
   (patched copy with DualSense/Edge).
 - Install only with `ps2_netemu/make_ps2_netemu.py` (backup, SHA-1 check of
   the original, patch, sign, decrypt-verify, upload). Never commit Sony
-  binaries or keys. Restore: `--restore`.
+  binaries or keys. `--restore` takes out only this patch (the others stay).
 
 - PS menu "Assign Slots" was patch M here (v3.1.8, `.vtext` at `0x290100`,
   `nexvmc.bin`, `ds5vmc.bin` from the plugin). On 2026-12-24 it moved to its own
@@ -201,11 +201,11 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
     card list `/dev_hdd0/tmp/mcslots.bin` from its own plugin.
   - Headset: code `0x2F0000..0x2FF940`, pointer `0x31753F8`, ids `0x60..0x6B`,
     driver hook `0x5ED58`.
-  So this patch must never use the zero tail `0x2E0000..0x2FF940`,
+  So this patch must never use the zero tail `0x2900AC..0x2FF940`,
   `0x31753F0..0x31753FF`, `0x5ED58`, the menu vtable `0x949A78` +0x10/+0x30/+0x38
-  or `0x270CE4` (the other installers check those words and refuse otherwise).
-  `make_ps2_netemu.py` builds from the original backup and so removes both:
-  order on the console DualSense, MC Slots, Headset.
+  or `0x270CE4`: `make_ps2_netemu.py` copies exactly those from the emulator
+  on the PS3 into its new build (section 5a). Up to v3.1.9 it removed both
+  other patches.
 - (MC Slots history) A swap in the emulator is **not** copied to the XMB (user decision, 2026-12-23).
   Tried and reverted: nex wrote swaps to a file, the plugin passed them to the XMB
   through basic_plugins' game_plugin entry (`+0x188`, the PS1 emulator's
@@ -216,6 +216,67 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
 - A heavy observation (128 uncached reads per report in `nex_report`) coincided
   with BT not working in PS2 games once (2026-12-23); not proven, but keep
   observation code out of the report path.
+
+## 5a. Shared PS2 emulator chain (netemu_chain.py)
+
+Three projects patch the same PS2 emulator: PS3-Dualsense (controllers),
+PS3-PS2NetEMU-MCSlots ("Assign Slots"), PS3-Headset-Output (headset). Since
+PS3-Dualsense v3.1.10, MC Slots v1.1.0 and Headset v1.1.0 they can be
+installed, updated and removed in any order. This section is the same in
+all three projects' PITFALLS.md: change it in all three together.
+
+- `ps2_netemu/netemu_chain.py` is byte-identical in all three repos
+  (`CHAIN_VERSION`). Change it only in all three at once and release all
+  three. Each project is also updated on its own, so a new version must keep
+  working with the others' released versions: never change header layout 1
+  (magic, +0x08 text thunk, +0x10 text "b", +0x18 driver thunk, +0x20 own
+  OPDs, +0x38 next OPDs), the link spaces, the hooked sites or the id ranges.
+  A real change needs a new layout number that older code refuses cleanly
+  (it then says "a patch this does not know").
+- Owners. Zero tail of the text segment `0x2900AC..0x2FF940` (nothing refers
+  to it; PS3-Dualsense uses none of it):
+
+  | Project | Space | .bss pointer | Menu ids | Other hooks |
+  |---|---|---|---|---|
+  | PS3-PS2NetEMU-MCSlots | `0x2E0000..0x2F0000` | `0x31753F0` | `0x40..0x5F` | none |
+  | PS3-Headset-Output | `0x2F0000..0x2FF940` | `0x31753F8` | `0x60..0x6B` | `0x5ED58` (driver) |
+  | PS3-Dualsense | none in the tail | `0x3175400..0x3175478` (nex) | none | its own sites, never the ones above |
+
+  A new link takes a free 64 KiB in `0x2A0000..0x2E0000`, a free .bss word,
+  a free id range from `0x40` up, its own magic `XXNE` and an entry in
+  `NAMES`. Shared hooks: menu vtable `0x949A78` +0x10/+0x30/+0x38 and the
+  item text call `0x270CE4`.
+- Chain: the hooks point to the top link, each link's +0x38 OPDs and its
+  text "b" to the next one, the last to the emulator. A new or updated link
+  goes on top. Removing or updating a link in the middle rewrites the link
+  above it (its +0x38 OPDs and text "b"): allowed, because the installers
+  change the file before it is signed. Nothing is written at run time.
+- Menu order does not depend on the chain: each link inserts its entry
+  directly before "Controller Settings" (`ID_CTRL_SETTINGS` 6), after any
+  patch entry (id from `0x40`) with a higher id. So: "Headset Volume",
+  "Assign Slots", "Controller Settings". The v1.0.0 links insert right
+  before "Controller Settings" (order = chain order, top first).
+- PS3-Dualsense's installer builds from its backup of the original emulator
+  and then takes the links over from the emulator on the PS3
+  (`transplant`: their spaces and the hook words, after checking the whole
+  chain); its `--restore` takes out only its own patch. A chain it cannot
+  check (PS3-Dualsense v3.1.8's own "Assign Slots", OPDs at `0x290Cxx`) is
+  dropped with a note. The other installers refuse that emulator.
+- Versions on a PS3 that do not match:
+
+  | Installed | Behaviour |
+  |---|---|
+  | PS3-Dualsense v3.1.9 | its installer builds from the original and drops MC Slots and Headset: install them again afterwards, or update it |
+  | PS3-Dualsense v3.1.8 or older | has its own "Assign Slots" (patch M): the MC Slots and Headset installers refuse until it is updated |
+  | MC Slots or Headset v1.0.0 | same header: the new installers keep, update and remove them at any position. Their own old installers only work while they are on top (installed last), and the menu order is the chain order until both are v1.1.0 |
+
+- Offline test before every release that touches this (decrypted original
+  `E:\PS3-Dualsense\re\netemu\ps2_netemu.elf`, never committed): all 6
+  install orders, removal of each link at every position back to
+  byte-identical, update in the middle equal to a fresh install on top,
+  PS3-Dualsense reinstall and `--restore` keeping the links, v1.0.0 blobs in
+  the chain, the old v3.1.8 patch refused; then one signed run of the three
+  installers in a new order (`--in/--out`, PS3-Dualsense `--live`).
 
 ## 6. Plugin (VSH sprx)
 
@@ -247,6 +308,8 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
 ## 8. History of user-visible breakage (most recent first)
 
 - v3.1.8 (2026-12-23): battery fix (3.2) and PS2 PS menu "Assign Slots" released.
+- v3.1.10 (2026-12-24): PS2 emulator patches in any order (`netemu_chain.py`, PITFALLS 5a);
+  the installer keeps MC Slots and Headset, `--restore` takes out only this patch.
 - v3.1.9 (2026-12-24): controllers only: "Assign Slots" moved to PS3-PS2NetEMU-MCSlots
   (patch M, `nexvmc.bin` and the plugin's `ds5vmc.bin` removed; nex.bin unchanged).
   Slot sync emulator → XMB tried and reverted (section 7).

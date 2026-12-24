@@ -8,8 +8,7 @@ USB, pairing over the cable, cable handover, charge-only, rumble, LEDs,
 battery level in the PS menu, motion and pressure.
 "Assign Slots" (swap memory cards in the PS menu) and game sound in a USB
 headset are separate projects (PS3-PS2NetEMU-MCSlots, PS3-Headset-Output)
-that patch the emulator on top of this one. This installer starts from the
-original emulator and removes them: run their installers again afterwards.
+that patch the same emulator (see TOGETHER WITH OTHER PS2 EMULATOR PATCHES).
 
 The installer takes the emulator from your PS3, backs it up there, patches
 it, signs it again, checks the result and puts it back. Nothing else on the
@@ -48,8 +47,28 @@ No reboot is needed. Run the installer again after a firmware update.
 
 UNINSTALL
 ---------
-Double-click  restore_ps2_netemu.bat  : it puts the original emulator back
-(backup on the PS3: /dev_hdd0/plugins/ds45pad/ps2_netemu_ORIGINAL.self).
+Double-click  restore_ps2_netemu.bat  : it takes the DualSense patch out
+again (built from the backup of the original emulator on the PS3,
+/dev_hdd0/plugins/ds45pad/ps2_netemu_ORIGINAL.self); the other PS2 emulator
+patches stay.
+
+
+TOGETHER WITH OTHER PS2 EMULATOR PATCHES
+----------------------------------------
+The three PS2 emulator patches (PS3-Dualsense: DualSense,
+PS3-PS2NetEMU-MCSlots: "Assign Slots", PS3-Headset-Output: headset) work in
+any combination and in any order. Each installer keeps the other patches,
+and each patch can be updated or removed on its own. The PS menu always
+shows "Headset Volume", "Assign Slots", "Controller Settings".
+
+This needs PS3-Dualsense v3.1.10, PS3-PS2NetEMU-MCSlots v1.1.0 and
+PS3-Headset-Output v1.1.0 or newer. With older versions:
+  PS3-Dualsense v3.1.9          its installer removes the other two patches:
+                                update it, or run their installers again
+                                after it.
+  PS3-Dualsense v3.1.8 or older contains its own "Assign Slots": the other
+                                installers refuse, update PS3-Dualsense first.
+  MC Slots / Headset v1.0.0     keeps working; just update it.
 
 
 TROUBLESHOOTING

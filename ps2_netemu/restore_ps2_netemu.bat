@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Restore the original PS2 emulator (ps2_netemu)
+title Remove the DualSense patch from the PS2 emulator (ps2_netemu)
 
 set "PY="
 where py >nul 2>nul && set "PY=py -3"

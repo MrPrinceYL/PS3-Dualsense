@@ -114,9 +114,8 @@ Two separate projects add more to the PS2 emulator and work together with
 this patch: [PS3-PS2NetEMU-MCSlots](https://github.com/MrPrinceYL/PS3-PS2NetEMU-MCSlots)
 (**Assign Slots** in the PS menu: swap memory cards during the game) and
 [PS3-Headset-Output](https://github.com/MrPrinceYL/PS3-Headset-Output) (game
-sound in a USB headset). Install this patch first: its installer starts from
-the original emulator and removes theirs, so run their installers again
-afterwards.
+sound in a USB headset). See "Together with the other PS2 emulator patches"
+below.
 
 1. Install [Python 3](https://www.python.org/downloads/) on the PC (free).
    In the first installer window, tick **"Add python.exe to PATH"**, then
@@ -131,9 +130,26 @@ afterwards.
 6. Start a PS2 game and press the PS button on the DualSense. No restart
    needed.
 
-The installer first saves a copy of the original emulator on the PS3. To undo
-everything, double-click `restore_ps2_netemu.bat`. More details and
-troubleshooting: [`ps2_netemu/README.txt`](ps2_netemu/README.txt).
+The installer first saves a copy of the original emulator on the PS3. To take
+the DualSense patch out again, double-click `restore_ps2_netemu.bat` (the
+other PS2 emulator patches stay). More details and troubleshooting:
+[`ps2_netemu/README.txt`](ps2_netemu/README.txt).
+
+**Together with the other PS2 emulator patches:** the three PS2 emulator
+patches, [PS3-Dualsense](https://github.com/MrPrinceYL/PS3-Dualsense)
+(DualSense), [PS3-PS2NetEMU-MCSlots](https://github.com/MrPrinceYL/PS3-PS2NetEMU-MCSlots)
+("Assign Slots") and [PS3-Headset-Output](https://github.com/MrPrinceYL/PS3-Headset-Output)
+(headset), work in any combination and in any order. Each installer keeps
+the other patches, and each patch can be updated or removed on its own. The
+PS menu always shows "Headset Volume", "Assign Slots", "Controller Settings".
+This needs PS3-Dualsense v3.1.10, PS3-PS2NetEMU-MCSlots v1.1.0 and
+PS3-Headset-Output v1.1.0 or newer. With older versions:
+
+| Installed | What to do |
+|---|---|
+| PS3-Dualsense v3.1.9 | its installer removes the other two patches: update it, or run their installers again after it |
+| PS3-Dualsense v3.1.8 or older | contains its own "Assign Slots": the other installers refuse, update PS3-Dualsense first |
+| PS3-PS2NetEMU-MCSlots or PS3-Headset-Output v1.0.0 | keeps working; just update it |
 
 > [!NOTE]
 > scetool and the PS3 keys may not be redistributed, so they are not in the

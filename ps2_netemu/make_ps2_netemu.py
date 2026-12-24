@@ -10,7 +10,17 @@ PS3 keys cannot be shipped with this project: on Windows, without
 --scetool, they are fetched once into scetool/ next to this script from
 aldostools' public GitHub repositories (scetool.exe and zlib1.dll from
 webMAN-MOD, the key files from Mamba), each checked against a fixed hash. Offline, from a copy of
-the file: --in ps2_netemu.self --out ps2_netemu_ds5.self (no upload).
+the original: --in ps2_netemu.self --out ps2_netemu_ds5.self [--live <the emulator now on the
+PS3, to keep its other patches>] [--restore] (no upload).
+
+The patch is always built from the original emulator (backed up on the
+console at the first run). The other PS2 emulator patches on the PS3
+(PS3-PS2NetEMU-MCSlots, PS3-Headset-Output, from v1.1.0) are taken over
+from the emulator on the PS3 as they are (netemu_chain.py), so they keep
+working whatever the order of installation; --restore takes out only this
+patch. Their older versions (v1.0.0) are kept as well. Only a PS2 patch
+this script cannot check (such as PS3-Dualsense v3.1.8's own "Assign
+Slots") is dropped, with a note.
 
 Only the emulator of 4.84 Rebug REX (CEX), as checked below, is patched: on
 any other file the script stops and changes nothing."""
@@ -25,6 +35,7 @@ import tempfile
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import netemu_chain  # noqa: E402
 import netemu_patch  # noqa: E402
 
 ORIGINAL_ELF_SHA1 = '7eb1bd11d828645da8bb5e39f18bc73fca6558bc'   # 4.84 Rebug REX ps2_netemu, decrypted
@@ -81,6 +92,10 @@ def fail(msg):
     sys.exit('ERROR: ' + msg)
 
 
+def sha1_bytes(data):
+    return hashlib.sha1(data).hexdigest()
+
+
 def sha1(path):
     return hashlib.sha1(open(path, 'rb').read()).hexdigest()
 
@@ -102,14 +117,36 @@ def decrypt(exe, self_path, elf_path):
              (self_path, os.path.join(os.path.dirname(exe), 'data')))
 
 
-def build(exe, src_self, out_self, work):
-    """original SELF -> patched, signed SELF, verified by decrypting it again"""
+def keep_others(exe, patched, live_self, work):
+    """take the other PS2 emulator patches over from the emulator on the PS3"""
+    live = os.path.join(work, 'live.elf')
+    decrypt(exe, live_self, live)
+    try:
+        old = netemu_chain.Elf(open(live, 'rb').read())
+        new = netemu_chain.Elf(open(patched, 'rb').read())
+        names = netemu_chain.transplant(new, old)
+    except netemu_chain.ChainError as err:
+        print('NOTE: the other PS2 emulator patches on the PS3 are not kept (%s): '
+              'install them again afterwards' % err)
+        return
+    open(patched, 'wb').write(new.b)
+    print('kept: %s' % ', '.join(names) if names else 'no other PS2 emulator patch on the PS3')
+
+
+def build(exe, src_self, out_self, work, live_self=None, ds=True):
+    """original SELF -> patched (ds) or original, with the other patches of
+    live_self, signed SELF, verified by decrypting it again"""
     elf = os.path.join(work, 'orig.elf')
     decrypt(exe, src_self, elf)
     if sha1(elf) != ORIGINAL_ELF_SHA1:
         fail('this is not the original 4.84 Rebug REX emulator (SHA-1 %s), nothing changed' % sha1(elf))
     patched = os.path.join(work, 'ds5.elf')
-    netemu_patch.main(elf, patched)
+    if ds:
+        netemu_patch.main(elf, patched)
+    else:
+        open(patched, 'wb').write(open(elf, 'rb').read())
+    if live_self:
+        keep_others(exe, patched, live_self, work)
     if os.path.exists(out_self):
         os.remove(out_self)
     scetool(exe, *SIGN, '--encrypt', patched, out_self)
@@ -161,50 +198,64 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--scetool', help='path to scetool; its keys in data/ next to it (Windows: fetched if omitted)')
     ap.add_argument('--ps3', help='IP address of the PS3 (webMAN MOD)')
-    ap.add_argument('--restore', action='store_true', help='put the original emulator back')
+    ap.add_argument('--restore', action='store_true', help='take this patch out (the other patches stay)')
     ap.add_argument('--in', dest='src', help='offline: original ps2_netemu.self')
     ap.add_argument('--out', help='offline: where to write the patched SELF')
+    ap.add_argument('--live', help='offline: the emulator now on the PS3, whose other patches are kept')
     a = ap.parse_args()
-    exe = ''
-    if not a.restore:
-        if a.scetool:
-            exe = os.path.abspath(a.scetool)
-        elif os.name == 'nt':
-            exe = fetch_tools()
-        else:
-            fail('give --scetool <path to scetool>, with its keys in data/ next to it')
-        if not os.path.isfile(exe):
-            fail('scetool not found: %s' % exe)
+    if a.scetool:
+        exe = os.path.abspath(a.scetool)
+    elif os.name == 'nt':
+        exe = fetch_tools()
+    else:
+        fail('give --scetool <path to scetool>, with its keys in data/ next to it')
+    if not os.path.isfile(exe):
+        fail('scetool not found: %s' % exe)
 
     with tempfile.TemporaryDirectory() as work:
         if a.src:
-            build(exe, os.path.abspath(a.src), os.path.abspath(a.out or 'ps2_netemu_ds5.self'), work)
+            build(exe, os.path.abspath(a.src), os.path.abspath(a.out or 'ps2_netemu_ds5.self'), work,
+                  a.live and os.path.abspath(a.live), not a.restore)
             return
         if not a.ps3:
             fail('give --ps3 <IP> (or --in/--out for offline use)')
         ps3 = PS3(a.ps3)
         ps3.blind()
+        src = os.path.join(work, 'orig.self')
+        live = os.path.join(work, 'live.self')
+        ps3.get(LIVE, live)
         if a.restore:
             if not ps3.exists(BACKUP):
                 fail('no backup at %s' % BACKUP)
-            orig = os.path.join(work, 'orig.self')
-            ps3.get(BACKUP, orig)
-            ps3.put(orig, LIVE)
-            print('original emulator restored')
+            ps3.get(BACKUP, src)
+            out = os.path.join(work, 'orig_others.self')
+            build(exe, src, out, work, live, ds=False)
+            ps3.put(out, LIVE)
+            print('DualSense patch taken out')
             return
-        src = os.path.join(work, 'orig.self')
         if ps3.exists(BACKUP):                     # installed before: build from the original
             ps3.get(BACKUP, src)
         else:
-            ps3.get(LIVE, src)
             build_check = os.path.join(work, 'c.elf')
-            decrypt(exe, src, build_check)
-            if sha1(build_check) != ORIGINAL_ELF_SHA1:
+            decrypt(exe, live, build_check)
+            try:                                   # the original, maybe with the other patches
+                e = netemu_chain.Elf(open(build_check, 'rb').read())
+                for link in netemu_chain.links(e):
+                    netemu_chain.unlink(e, link)
+                plain = sha1_bytes(e.b) == ORIGINAL_ELF_SHA1
+            except netemu_chain.ChainError:
+                plain = False
+            if not plain:
                 fail('the emulator on the PS3 is not the original 4.84 Rebug REX one, nothing changed')
-            ps3.put(src, BACKUP)                   # backup first
+            if sha1(build_check) != ORIGINAL_ELF_SHA1:
+                fail('the other PS2 emulator patches are installed, but this patch has no backup '
+                     'of the original emulator yet (%s): remove them first, then run this, then '
+                     'install them again, nothing changed' % BACKUP)
+            ps3.put(live, BACKUP)                  # backup first
             print('original backed up to %s' % BACKUP)
+            src = live
         out = os.path.join(work, 'ds5.self')
-        build(exe, src, out, work)
+        build(exe, src, out, work, live)
         ps3.put(out, LIVE)
         empty = os.path.join(work, 'ds5ne.log')
         with open(empty, 'wb') as f:

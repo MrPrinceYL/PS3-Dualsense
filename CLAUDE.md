@@ -88,8 +88,15 @@ is only included for old SDKs. `tests/` is stale (references removed symbols).
 - The old `wip/netemu-ne5` branch (larger BT RX buffer) is obsolete: it broke BT.
 - "Assign Slots" and the USB headset are separate projects
   (`E:\PS3-PS2NetEMU-MCSlots`, `E:\PS3-Headset-Output`) that patch the same
-  emulator on top of this patch: never use their space or hooks (PITFALLS,
-  PS2 emulator section). This project stays controllers only.
+  emulator: never use their space or hooks (PITFALLS 5 and 5a). This
+  project stays controllers only. `make_ps2_netemu.py` builds from the
+  original and takes their patches over from the emulator on the PS3.
+- The three PS2 emulator patches (PS3-Dualsense, PS3-PS2NetEMU-MCSlots,
+  PS3-Headset-Output) share `ps2_netemu/netemu_chain.py`, byte-identical in
+  all three repos: install, update and remove in any order. Change it only
+  in all three together and keep every project working with the others'
+  released versions (version table and rules: PITFALLS, "Shared PS2 emulator
+  chain", the same section in all three; update it in all three).
 - `tools/fnmatch.py <lv2 addr>` finds the netemu copy of an LV2 function.
 
 ## Reverse engineering (LV2 4.84 CEX)

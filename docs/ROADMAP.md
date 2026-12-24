@@ -167,7 +167,7 @@ nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slo
 - Wichtig: Reports müssen auch im Lade-Zustand durch `FUN_DA7BC` laufen, sonst
   stellt der Kernel keinen neuen Lesevorgang ein.
 - `ds5p` besitzt jetzt den Attach-Hook (LDD-Vtable `+0x60`), die Handover-Logik
-  und das Aufwecken; sein Kontext liegt bei `0x1A80` (hinter dem Template).
+  und das Aufwecken; sein Kontext liegt hinter dem Template (`DS5P_CTX_OFF`).
 
 ## P7: PS2-Emulator (`ps2_netemu`)
 
@@ -210,6 +210,11 @@ nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slo
   seiner Pad-Typ-Tabelle ab (TOC `-0x5B80`, `FUN_BC168`), sonst „Aufladen
   beendet“ (`0xEF`). Der Patch legt eine Kopie mit DualSense und Edge (Flags
   des DS3) an und biegt den TOC-Eintrag darauf um.
+  Die Struktur hat ein festes Layout: hinter den Einträgen liegen die
+  DS3-LED-Muster je Port (+0xB4) und die Port-Reihenfolgen (+0xD0), fest
+  adressiert. Zusätzliche Einträge überschrieben sie (DualSense im Spiel
+  verbunden landete auf Player 2); seit v3.2.0 liegen beide Blöcke hinter den
+  Einträgen (+0xE4/+0x100) und die fünf Lesebefehle zeigen dorthin.
 - Kein PS2-Spiel mit Vibration zur Hand: getestet mit einer temporären
   Tastenkombination über denselben Ausgabeweg (BT und Kabel), danach entfernt.
 

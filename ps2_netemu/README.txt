@@ -3,9 +3,10 @@ DualSense in PS2 games - installer for the PS2 emulator (ps2_netemu)
 
 PS2 games run in the PS3's own PS2 emulator (ps2_netemu), where the DS45Pad
 plugin does not run. This installer patches the emulator on your PS3 so it
-accepts the DualSense and it behaves as in the XMB: Bluetooth, PS button,
+accepts the DualSense, the DualSense Edge and the DualShock 4 (experimental,
+untested on a real DS4), and they behave as in the XMB: Bluetooth, PS button,
 USB, pairing over the cable, cable handover, charge-only, rumble, LEDs,
-battery level in the PS menu, motion and pressure.
+battery level in the PS menu, motion and pressure. Up to 7 controllers.
 "Assign Slots" (swap memory cards in the PS menu) and game sound in a USB
 headset are separate projects (PS3-PS2NetEMU-MCSlots, PS3-Headset-Output)
 that patch the same emulator (see TOGETHER WITH OTHER PS2 EMULATOR PATCHES).
@@ -19,7 +20,7 @@ firmware it stops without changing anything.
 REQUIREMENTS
 ------------
 - DS45Pad installed and working (main README, step "Installation"), the
-  DualSense paired once by USB cable in the XMB.
+  controller paired once by USB cable (in the XMB or in a PS2 game).
 - webMAN MOD on the PS3 (its FTP server is on by default).
 - A Windows PC in the same network as the PS3, with internet access.
 - Python 3 (free): https://www.python.org/downloads/
@@ -40,9 +41,10 @@ INSTALLATION
 3. Enter the IP address of the PS3. You find it on the PS3 under
    Settings > Network Settings > Settings and Connection Status List.
 4. Wait for:  done: patched emulator installed and verified on the PS3.
-5. Start a PS2 game and press the PS button on the DualSense.
+5. Start a PS2 game and press the PS button on the controller.
 
-No reboot is needed. Run the installer again after a firmware update.
+No reboot is needed. Run the installer again after a firmware update and
+after every DS45Pad update (it always builds from the original emulator).
 
 
 UNINSTALL

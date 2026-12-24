@@ -60,12 +60,13 @@ Kernel payload `src/kernel/ds5k.bin` (PSL1GHT, run it yourself):
 wsl.exe -d Ubuntu -u root -- bash -lc "export PS3DEV=/usr/local/ps3dev; cd /mnt/e/PS3-Dualsense/src/kernel && make"
 ```
 Same for `ds5p.bin` (USB pairing, attach hook, cable handover, charge-only and
-wake; needs ds5k). Each payload is 8 KB, code must stay below its ctx offset
+wake; needs ds5k). Each payload is 8 KB (7 pad slots in ds5k, ds4k and nex: the PS3 maximum), code must stay below its ctx offset
 (ds5p: below the template, ds4k: below `DS4K_CTX_OFF`) (`-Os` crashes this GCC).
 `ds4k.bin` (DualShock 4, experimental, untested on a DS4) loads after ds5p, on
 top of ds5k's vtable hooks, and passes every other device on to ds5k. `ds4p.bin`
-(DS4 USB pairing) loads last, over ds5p's six pairing-manager branches: it
-answers for the DualSense as ds5p did and passes register/repair of non-DS4
+(DS4 and DualSense Edge USB pairing) loads last, over ds5p's six
+pairing-manager branches: it answers for the DualSense as ds5p did, pairs the
+Edge as a DualSense (register through ds5p's thunk with PID 0CE6) and passes register/repair of non-DS4
 pads on to ds5p's thunks; it also takes over ds5p's handover call
 (`0xDC04C`) and LDD attach hook and passes every non-DS4 pad on to ds5p's
 (so DualSense handover, charge-only and wake run through ds4p too). Template `ds4_bt_record.bin` from

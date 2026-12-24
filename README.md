@@ -10,7 +10,9 @@ A PS3 plugin that makes the **PlayStation 5 DualSense** behave like a
 **DualShock 3**: one controller, port 1, PS button, motion, rumble, battery
 level, pairing and charging over the USB cable, in the XMB, in PS3 games and
 in PS2 games. No virtual pad, no "reassign to port 7", no button
-combinations.
+combinations. The DualSense Edge works the same way, and the **DualShock 4**
+is supported as well (experimental, see below). Up to 7 controllers at once,
+in any mix with DualShock 3s.
 
 Fork of [domyno6773/DualSense-PS3](https://github.com/domyno6773/DualSense-PS3)
 (DS45Pad). The upstream virtual-pad modes are still there; this fork adds a
@@ -37,31 +39,33 @@ DualSense, patched at run time by two small kernel payloads.
 | PS menu: battery level, Turn Off the Controller, Controller Settings | Yes, over Bluetooth and USB |
 | Rumble, Sixaxis motion, pressure-style triggers | Yes |
 | Player number on the controller | Player LEDs plus a lightbar colour per port (port 1 = blue) |
+| Up to 7 controllers at once | Yes, in any mix of DualShock 3, DualShock 4, DualSense and DualSense Edge, in the XMB, PS3 games and PS2 games |
 | PS2 emulator (`ps2_netemu`, PS2 games): Bluetooth, PS button, USB | Yes, after a one-click patch of the emulator (below): same behaviour as in the XMB (pairing, cable handover, charge-only, rumble, LEDs, battery, motion, pressure) |
 | Other PS2 emulator patches ([PS3-PS2NetEMU-MCSlots](https://github.com/MrPrinceYL/PS3-PS2NetEMU-MCSlots), [PS3-Headset-Output](https://github.com/MrPrinceYL/PS3-Headset-Output)) | Work together with it, in any order of installation; each one can be updated or removed on its own |
 
-Supported: DualSense (`054c:0ce6`). The DualSense Edge (`054c:0df2`) gets the
-input, rumble and motion handling but not the USB pairing.
+Supported: DualSense (`054c:0ce6`) and DualSense Edge (`054c:0df2`). The
+Edge behaves exactly like the DualSense, pairing by cable included (it is
+registered as a DualSense); its back buttons and Fn buttons have no DS3
+counterpart and are not mapped.
 
-**DualShock 4 (`054c:05c4`, `054c:09cc`), experimental, not tested on a DS4:**
-in the XMB and in PS3 games, over Bluetooth and USB, the `ds4k` payload adds
-what `ds5k` does for the DualSense: PS button, rumble, Sixaxis motion,
-pressure-style triggers, battery level, the full PS menu and a lightbar colour
-per port. Pair it by plugging in the USB cable (`ds4p`, like a DS3) or in
-*Settings > Accessory Settings > Manage Bluetooth Devices* (hold Share + PS
-until the lightbar flashes). Plugging in the cable while it is connected over
-Bluetooth keeps its port (as a DS3), and on the cable while off it only charges
-(orange pulsing lightbar) until you press PS. In PS2 games `nex` does all of
-this as well (experimental). A DS4 paired on either side, XMB or PS2 game,
-works on both. DualShock 3, DualShock 4 and
-DualSense can be mixed on any ports: each pad stays on the system's own
-driver and gets its own port.
+**DualShock 4 (`054c:05c4`, `054c:09cc`), experimental:** built from the
+Linux driver and the DS4's own Bluetooth record, but never run on a real DS4
+(the author has none). It gets everything the DualSense gets, in the XMB, PS3
+games and PS2 games: PS button, rumble, Sixaxis motion, pressure-style
+triggers, battery level, the full PS menu, pairing by cable, cable handover,
+charge-only mode and wake. The DS4 has no player LEDs: its lightbar shows the
+port in the same colours as the DualSense (dimmed). Reports are welcome in
+the issues.
+
+Each controller stays on the system's own driver and gets its own port, so
+all of them can be mixed freely. A controller paired in the XMB works in PS2
+games and the other way round.
 
 | Controller | XMB, PS3 games | PS2 games | Pair by cable |
 |---|---|---|---|
 | DualShock 3 | System driver (unchanged) | System driver (unchanged) | Yes (system) |
 | DualSense | Yes | Yes | Yes |
-| DualSense Edge | Yes | Yes | No |
+| DualSense Edge | Yes | Yes | Yes |
 | DualShock 4 | Experimental | Experimental | Experimental |
 
 ---
@@ -182,9 +186,10 @@ PS3-Headset-Output v1.1.0 or newer. With older versions:
 
 ### Updating
 
-Repeat step 3 (replace the files in `/dev_hdd0/plugins/ds45pad/`), restart
-the PS3, and for PS2 games run `install_ps2_netemu.bat` again. Your pairings
-are kept.
+Repeat step 3 (replace **all** files in `/dev_hdd0/plugins/ds45pad/`: the
+plugin and the `.bin` payloads belong together), restart the PS3, and for PS2
+games run `install_ps2_netemu.bat` from the new download again. Your
+pairings are kept.
 
 ### If the PS3 no longer starts (recovery)
 
@@ -238,9 +243,10 @@ the HID and Bluetooth stack, where neither the plugin nor the payloads run.
 The installer in `ps2_netemu/` patches the emulator file on your PS3 and adds
 **`nex`**, a port of `ds5k` and `ds5p` for the emulator: same report
 translation, rumble, LEDs, battery answer, pairing, cable handover and
-charge-only mode, and the same for the DualShock 4 (experimental). It also adds the DualSense and the DS4
-to the emulator's pad table as a DS3, so its PS menu asks for the battery
-level. The pairing is shared: a
+charge-only mode, the same for the DualSense Edge and the DualShock 4
+(experimental). It also adds the DualSense, the Edge and the DS4 to the
+emulator's pad table as a DS3, so its PS menu asks for the battery level
+(the table's port order and DS3 LED data are kept intact behind it). The pairing is shared: a
 controller paired in the XMB works in PS2 games and the other way round.
 
 Details and kernel offsets: [`docs/ROADMAP.md`](docs/ROADMAP.md) (German) and

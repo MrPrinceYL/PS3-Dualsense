@@ -17,10 +17,10 @@
 #ifndef DS5K_H
 #define DS5K_H
 
-#define DS5K_CTX_OFF   0x1A00   /* code must stay below this */
+#define DS5K_CTX_OFF   0x19F0   /* code must stay below this */
 #define DS5K_BIN_SIZE  0x2000   /* Cobra payloads above 8 KB froze the console */
 #define DS5K_MAGIC     0x4453354B484F4F4BULL /* "DS5KHOOK" */
-#define DS5K_SLOTS     4
+#define DS5K_SLOTS     7        /* the PS3 maximum: 7 pads at once */
 
 /* LV2 4.84 CEX */
 #define DS5K_K(x)            (0x8000000000000000ULL + (x))
@@ -66,8 +66,8 @@
  * DS4, and passes register and repair of every other pad on to ds5p. Its own
  * record template (ds4_bt_record.bin); paired pads are kept apart from the
  * DualSense's (ds4_paired.bin, address | PID << 48). */
-#define DS4P_TPL_OFF   0x1A80   /* code must stay below this */
-#define DS4P_CTX_OFF   0x1CF0
+#define DS4P_TPL_OFF   0x1B30   /* code must stay below this */
+#define DS4P_CTX_OFF   0x1DA0
 #define DS4P_MAGIC     0x4453345041495250ULL /* "DS4PAIRP" */
 #define DS4P_REGNEXT   0x100    /* offsetof(struct ds4p_ctx, reg_next), for ds4pstart.S */
 #define DS4P_REPNEXT   0x108    /* offsetof(struct ds4p_ctx, repair_next) */
@@ -168,7 +168,7 @@ struct ds5k_slot {
 
 /* event trace, read with peek: what happened to the pads, also while
  * VSH is gone (PS2 emulator); newest at e[(n - 1) % DS5_NTRACE] */
-#define DS5_NTRACE 32
+#define DS5_NTRACE 8         /* small: 7 slots fill ds5k */
 struct ds5_trace {
 	u32 n;
 	u32 pad;

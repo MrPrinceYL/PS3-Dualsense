@@ -72,6 +72,16 @@ NEX_BASE, NEX_END = 0x2D0000, 0x2E0000  # src/kernel/nex.ld; zero tail, no link 
 # DualSense and the DS4 are DS3s there: their entries carry the DS3's
 # (054C:0268) flags.
 PADTYPE_TOC, PADTYPE_ORIG = 0x751280 - 0x5B80, 0x306E10
+# The pad type struct has a fixed layout: header 0x16, entries + FFFFFFFF end
+# (full: 12 entries end at 0xB2), u32 DS3 LED pattern per port at +0xB4
+# (1 2 4 8 9 A C) and three 7-byte port orders at +0xD0 (FUN_BD0xx). Added
+# entries run over both, so the copy keeps them behind the entries and the
+# five fixed-offset reads point there (v3.2.0; before, the DualSense landed
+# on player 2 and the LED/port data were wrong).
+PT_LED, PT_ORDER = 0xB4, 0xD0                  # in the original
+PT_LED_NEW, PT_ORDER_NEW = 0xE4, 0x100         # in the copy
+PT_LED_READS = (0xBC7C8, 0xBCDF8, 0xBCFB4, 0xBD400)   # lwz rX,0xB4(r9), r9 = table + port * 4
+PT_ORDER_READ = 0xBD0E4                        # addi r9,r26,0xD0
 NEX_TPL = 0x49B0                      # src/kernel/nex.c NE_TPL; patch A copies its SDP record
 NEX_TPL4 = 0x4E00                     # src/kernel/nex.c NE_TPL4: the DS4's
 KEY_SITE, MEMSET = 0xE2824, 0x118A3C       # FUN_E27AC: bl memset(obj+0xA0, 0, 16), the link key
@@ -291,6 +301,16 @@ def main(src, dst):
     ds3 = ents[0][4:]
     ents[1:1] = [p + ds3 for p in added]
     table = bytes(elf[src_t:src_t + 0x16]) + b''.join(ents) + bytes(elf[k:k + 12])
+    assert k + 12 - src_t <= PT_LED and len(table) <= PT_LED_NEW
+    table += bytes(PT_LED_NEW - len(table)) + bytes(elf[src_t + PT_LED:src_t + PT_ORDER])
+    assert len(table) == PT_ORDER_NEW
+    table += bytes(elf[src_t + PT_ORDER:src_t + PT_ORDER + 0x18])   # 3 x 7 + padding
+    for va in PT_LED_READS:
+        w = r32(va)
+        assert w >> 26 == 32 and (w >> 16) & 31 == 9 and w & 0xFFFF == PT_LED, 'pad LED read at %x' % va
+        w32(va, (w & 0xFFFF0000) | PT_LED_NEW)
+    assert r32(PT_ORDER_READ) == 0x393A0000 | PT_ORDER
+    w32(PT_ORDER_READ, 0x393A0000 | PT_ORDER_NEW)
     assert PADTYPE + len(table) <= NEX_OPDS
     assert elf[TEXT_OFF + PADTYPE:TEXT_OFF + PADTYPE + len(table)] == bytes(len(table))
     elf[TEXT_OFF + PADTYPE:TEXT_OFF + PADTYPE + len(table)] = table

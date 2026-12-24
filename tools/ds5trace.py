@@ -7,8 +7,8 @@ import sys
 sys.path.insert(0, 'E:/PS3-Wifi/tools')
 import wm_peek as W  # noqa: E402
 
-TR_OFF = int(sys.argv[1], 0) if len(sys.argv) > 1 else 0x390
-NTRACE = 32
+TR_OFF = int(sys.argv[1], 0) if len(sys.argv) > 1 else 0x550
+NTRACE = 8
 TAGS = {'A': 'attach (a=usb, b=hid id, v=ldd)', 'R': 'register (a=idx, b=ret)',
         'H': 'handover (a=usb idx, b=bt idx)', 'C': 'charge only (a=idx)',
         'N': 'new conn (a=conn 1 usb 2 bt, b=unreg<<8|idx)', 'P': 'PS flag (a)',

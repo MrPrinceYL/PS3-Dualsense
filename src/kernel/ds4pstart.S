@@ -56,9 +56,11 @@ defer_stub:	/* timer: defer(hid_id, base) */
 	addi	4,4,_start-2b
 	b	ds4p_defer
 
-match_thunk:	/* FUN_E2EDC, VID 054C, r0 = PID: 1 for DualSense and DS4 */
+match_thunk:	/* FUN_E2EDC, VID 054C, r0 = PID: 1 for DualSense, Edge and DS4 */
 	li	3,1
 	cmplwi	7,0,0x0ce6
+	beqlr	7
+	cmplwi	7,0,0x0df2
 	beqlr	7
 	cmplwi	7,0,0x05c4
 	beqlr	7
@@ -72,10 +74,12 @@ getid_thunk:	/* FUN_E4704: r0 = GET feature id, r31 = pairing object */
 	beq	7,2f
 	cmplwi	7,0,0x09cc
 	beq	7,2f
+	cmplwi	7,0,0x0df2		/* Edge: as the DualSense */
+	beq	7,3f
 	cmplwi	7,0,0x0ce6
 	li	0,4
 	bnelr	7
-	li	0,9
+3:	li	0,9
 	blr
 2:	li	0,0x12
 	blr
@@ -85,17 +89,21 @@ setid_thunk:	/* FUN_E4988: r0 = SET feature id, r3 = pairing object */
 	beq	7,2f
 	cmplwi	7,0,0x09cc
 	beq	7,2f
+	cmplwi	7,0,0x0df2
+	beq	7,3f
 	cmplwi	7,0,0x0ce6
 	li	0,5
 	bnelr	7
-	li	0,0x0a
+3:	li	0,0x0a
 	blr
 2:	li	0,0x13
 	blr
 done_thunk:	/* FUN_E4CE8, replaces "b FUN_E3D00" (r3 object, r4 SET status):
-		 * a DualSense or DS4 that refused the link key is not registered */
+		 * a DualSense, Edge or DS4 that refused the link key is not registered */
 	lhz	0,0x12(3)
 	cmplwi	7,0,0x0ce6
+	beq	7,2f
+	cmplwi	7,0,0x0df2
 	beq	7,2f
 	cmplwi	7,0,0x05c4
 	beq	7,2f
@@ -116,7 +124,12 @@ reg_thunk:	/* replaces "bl FUN_FB66C" in FUN_E3D00 (12 args, r3 vid, r4 pid) */
 	cmplwi	7,0,0x054c
 	bne	7,3f
 	clrldi	0,4,48
-	cmplwi	7,0,0x05c4
+	cmplwi	7,0,0x0df2
+	bne	7,6f
+	li	4,0x0ce6		/* Edge: ds5p registers it as a DualSense (its
+					 * thunk reads r4 only for the PID check) */
+	b	3f
+6:	cmplwi	7,0,0x05c4
 	beq	7,4f
 	cmplwi	7,0,0x09cc
 	bne	7,3f
@@ -139,9 +152,11 @@ reg_thunk:	/* replaces "bl FUN_FB66C" in FUN_E3D00 (12 args, r3 vid, r4 pid) */
 	mtctr	12
 	bctr
 repair_thunk:	/* FUN_E4F6C, replaces "b 0xE5034" (already paired with this
-		 * host): a DS4 pairs again once per boot, as ds5p does it for
-		 * the DualSense; r29 = pairing object */
+		 * host): a DS4 or Edge pairs again once per boot, as ds5p does
+		 * it for the DualSense; r29 = pairing object */
 	lhz	0,0x12(29)
+	cmplwi	7,0,0x0df2
+	beq	7,4f
 	cmplwi	7,0,0x05c4
 	beq	7,4f
 	cmplwi	7,0,0x09cc

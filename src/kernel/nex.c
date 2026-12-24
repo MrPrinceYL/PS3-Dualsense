@@ -442,8 +442,8 @@ long nex_pair(const u8 *addr, const u8 *key, u64 pid)
 #define OUT_USB       48              /* USB output 0x02 (DualSense) */
 #define OUT_USB4      32              /* USB output 0x05 (DS4) */
 #define RUMBLE_SMALL  0xC0
-#define NSLOT         4
-#define NBD           4
+#define NSLOT         7               /* the PS3 maximum: 7 pads at once */
+#define NBD           7
 #define LONG_MAX_BUF  0x80
 #define LOG_SENDS   8   /* first output reports only (charging sends every 40 ms) */
 

@@ -146,7 +146,12 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
 
 ## 4. Kernel payloads (ds5k, ds5p, nex)
 
-- Size limits: ds5k code < `DS5K_CTX_OFF` (0x1A00). ds5p code ≤ `DS5P_TPL_OFF`
+- Size limits: ds5k code < `DS5K_CTX_OFF` (0x19F0 since v3.2.0: 7 slots
+  instead of 4, trace 8 entries instead of 32, `tools/ds5trace.py` follows;
+  code 0x19A8, so ds5k is full: noinline helpers there made it larger).
+  Slots: 7 in ds5k, ds4k (DS5K_SLOTS) and nex (NSLOT, NBD): with 4, a
+  fifth pad of one family took the least recently seen slot on
+  every report (two pads evicting each other). ds5p code ≤ `DS5P_TPL_OFF`
   (0x1B80; v3.1.7: ds5k 0x1990, ds5p 0x1B18, ds5p has no trace calls left). nex in
   `0x2D0000..0x2E0000` of the emulator text (v3.2.0; before: `0x4D20..0x7E00`,
   248 bytes were left); tables, templates and patches A/B/E in `0x4800..0x7E00`. `make` fails on overflow (good). GCC
@@ -188,7 +193,8 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
   ds4p's handover or ioctl 6): orange pulse, PS button (USB byte 7 bit 0) →
   ds5p's `wake` (generic). Code is close to `DS4K_CTX_OFF` (0x17A8 of 0x1800).
   The kernel's own DS4 v1 USB keepalive (output 0x14, FUN_D889C, +0x2A0) stays.
-- **ds4p (DS4 USB pairing, experimental, never run on a DS4):** loaded last,
+- **ds4p (DS4 USB pairing, experimental, never run on a DS4; DualSense Edge
+  pairing):** loaded last,
   only if ds5p installed its pairing patches. It checks that the six sites
   (MATCH_B, GETID, SETID, DONE, REGISTER, PAIRED) branch into ds5p's code and
   replaces them: match/getid/setid/done answer for the DualSense exactly as
@@ -196,11 +202,17 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
   of every non-DS4 pad go to ds5p's thunks (targets read from the old words,
   `reg_next`/`repair_next`). **So the DualSense cable pairing runs through ds4p's
   thunks once ds4p is loaded: test DualSense pairing after any ds4p change.**
+  The Edge (0DF2): match/getid/setid/done as the DualSense (0x09/0x0A),
+  register goes to ds5p's thunk with r4 = 0CE6 (ds5p's thunk reads r4 only for
+  its PID check), so it gets the DualSense record and runs over BT as 0CE6 (one
+  key file, ds5_keys.bin; ds5k handles both PIDs). Repair: `ds4p_need_key` with
+  ds5p's `keyed`. Handover/attach take it as the DS4 (`mine()`), its BT twin
+  is a 0CE6 (`family()`). nex already took 0DF2 (pairing, patch A/B).
   ds4p also takes over ds5p's handover call (`0xDC04C`, only if it branches
   into ds5p's code) and ds5p's LDD attach OPD; non-DS4 pads go on to ds5p's
   (`opd_hand_next`, `prev_attach`). **DualSense handover, charge only and wake
   run through ds4p as well: test them after any ds4p change.** ds4p code is
-  0x1A18 of `DS4P_TPL_OFF` 0x1A80: helpers are `noinline` (GCC inlined the
+  0x1B18 of `DS4P_TPL_OFF` 0x1B30 (ctx 0x1DA0): helpers are `noinline` (GCC inlined the
   import into the entry, +0x400). Keys: `key_mac` (| PID << 48) / `key` out
   to the plugin at each USB pairing; `itag`/`ikey` in, registered once BT is
   up through `ds4p_register` (as ds5p's import).
@@ -228,7 +240,18 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
   PS2 games, while the XMB works. The key handling (section 2) is the most
   common cause of "BT in PS2 only after the cable".
 - The battery menu queries ioctl 4 only for pads in its pad type table
-  (patched copy with DualSense/Edge).
+  (patched copy with DualSense, Edge, DS4).
+- **The pad type struct has a fixed layout** (TOC `-0x5B80`, `0x306E10`):
+  header 0x16, entries (12 bytes, `FFFFFFFF` end; the original's 12 fill it
+  to 0xB2), u32 DS3 LED pattern per port at +0xB4 (`1 2 4 8 9 A C`), three
+  7-byte port orders at +0xD0, read at fixed offsets (`lwz 0xB4(r9)` at
+  `0xBC7C8/0xBCDF8/0xBCFB4/0xBD400`, `addi r9,r26,0xD0` at `0xBD0E4`). Every
+  added entry runs over them: v3.1.10 (2 entries) read zeros there (port
+  order 0, worked by luck with one pad, LEDs wrong), the first v3.2.0 build
+  (4 entries) read entry bytes → a DualSense connected in the game landed on
+  **player 2**. Since v3.2.0 the copy keeps both blocks unchanged at
+  +0xE4/+0x100 and the five reads point there (`netemu_patch.py`, asserts).
+  Found by bisecting: v3.1.10's patch → player 1, HEAD's (old or new nex) → 2.
 - Install only with `ps2_netemu/make_ps2_netemu.py` (backup, SHA-1 check of
   the original, patch, sign, decrypt-verify, upload). Never commit Sony
   binaries or keys. `--restore` takes out only this patch (the others stay).
@@ -277,7 +300,7 @@ all three projects' PITFALLS.md: change it in all three together.
   A real change needs a new layout number that older code refuses cleanly
   (it then says "a patch this does not know").
 - Owners. Zero tail of the text segment `0x2900AC..0x2FF940` (nothing refers
-  to it; PS3-Dualsense uses none of it):
+  to it; PS3-Dualsense uses `0x2D0000..0x2E0000` since v3.2.0):
 
   | Project | Space | .bss pointer | Menu ids | Other hooks |
   |---|---|---|---|---|
@@ -355,6 +378,14 @@ all three projects' PITFALLS.md: change it in all three together.
   moved to `0x2D0000` (DS4 code did not fit), DS4 template at `0x4E00`, patch
   A/B and the pad table take the DS4; the release zip's `ps2_netemu/` needs
   `ds4_bt_record.bin` next to `ds5_bt_record.bin` and `nex.bin`.
+  Also: DualSense Edge pairing by cable (ds4p thunks, registered as 0CE6);
+  7 pad slots in ds5k, ds4k and nex (4 before: a fifth pad of one family
+  evicted another on every report), ds5k trace 8 entries; ds4p takes over
+  ds5p's handover call and attach hook (DualSense handover, charge-only and
+  wake run through it, tested). First build broke the PS2 port order (pad
+  type table overran its fixed LED/port-order blocks: DualSense connected in
+  a PS2 game landed on player 2), fixed before the release (section 2).
+  Plugin, ds5k, ds4k, ds4p and the emulator patch must be updated together.
 
 - v3.1.8 (2026-12-23): battery fix (3.2) and PS2 PS menu "Assign Slots" released.
 - v3.1.10 (2026-12-24): PS2 emulator patches in any order (`netemu_chain.py`, PITFALLS 5a);

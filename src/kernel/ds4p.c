@@ -108,20 +108,23 @@ __attribute__((noinline)) long ds4p_register(u64 addr, u64 cod, u64 pid, u64 key
 	return (s32)r;
 }
 
-/* Pairing manager, DS4 paired with this host already: pair it again unless
- * it was paired by cable this boot (a fresh key heals a stale one) */
+/* Pairing manager, DS4 or Edge paired with this host already: pair it
+ * again unless it was paired by cable this boot (a fresh key heals a stale
+ * one). The Edge is ds5p's (its keyed list, as ds5p_need_key). */
 long ds4p_need_key(u64 obj, u64 base)
 {
 	struct ds4p_ctx *c = pctx_of(base);
-	u64 mac = 0;
+	u64 mac = 0, *keyed = c->keyed;
 	int i;
 
+	if (U16(obj, 0x12) == 0x0DF2)
+		keyed = ((struct ds5p_ctx *)c->p5)->keyed;
 	for (i = 0; i < 6; i++)
 		mac = (mac << 8) | B8(obj, 0x48 + i);
 	if (!mac)
 		return 0;
 	for (i = 0; i < DS5P_KNOWN; i++)
-		if (c->keyed[i] == mac)
+		if (keyed[i] == mac)
 			return 0;
 	return 1;
 }
@@ -177,14 +180,27 @@ again:
 
 /* ---- cable handover, charge only, wake (ds5p's, for the DS4) ---------- */
 
-static int is_ds4_pid(u16 pid)
+__attribute__((noinline)) static int is_ds4_pid(u16 pid)
 {
 	return pid == 0x05C4 || pid == 0x09CC;
 }
 
-static int is_ds4_dev(u64 dev)
+/* the cable pads ds4p hands over: DS4 and DualSense Edge (ds5p takes only
+ * 0CE6); 1 Edge, 2 DS4, 0 other */
+__attribute__((noinline)) static int mine(u16 pid)
 {
-	return U16(dev, 0x2A) == 0x054C && is_ds4_pid(U16(dev, 0x2C));
+	return pid == 0x0DF2 ? 1 : is_ds4_pid(pid) ? 2 : 0;
+}
+
+/* family of a HID gamepad: 1 DualSense (an Edge paired by cable runs over
+ * BT with the DualSense record, 0CE6), 2 DS4, 0 other */
+__attribute__((noinline)) static int family(u64 dev)
+{
+	u16 pid = U16(dev, 0x2C);
+
+	if (U16(dev, 0x2A) != 0x054C)
+		return 0;
+	return pid == 0x0CE6 ? 1 : mine(pid);
 }
 
 __attribute__((noinline)) static int on_usb(s32 id)
@@ -194,8 +210,9 @@ __attribute__((noinline)) static int on_usb(s32 id)
 	return t && U64(t, 0xC0) && (be = U64(U64(t, 0xC0), 0x40)) && U64(be, 0) == DS5K_USB_BACKEND;
 }
 
-/* BT address of a DS4 on USB, as the pairing manager read it (feature
- * 0x12); its HID id differs from the gamepad's, both share the transport */
+/* BT address of a DS4 or Edge on USB, as the pairing manager read it
+ * (feature 0x12 / 0x09); its HID id differs from the gamepad's, both share
+ * the transport */
 __attribute__((noinline)) static u64 usb_bdaddr(s32 id)
 {
 	u64 t = hid_transport(id), tbl = U64(DS5K_PM_TABLE_P, 0), o, mac = 0;
@@ -205,7 +222,7 @@ __attribute__((noinline)) static u64 usb_bdaddr(s32 id)
 		return 0;
 	for (i = 0; i < 8; i++) {
 		o = U64(tbl, 16 * i + 8);
-		if (!o || B8(o, 8) != 0 || !is_ds4_pid(U16(o, 0x12)))
+		if (!o || B8(o, 8) != 0 || !mine(U16(o, 0x12)))
 			continue;
 		if (U64(hid_transport(S32(o, 0xC)), 0xC0) != U64(t, 0xC0))
 			continue;
@@ -231,12 +248,12 @@ long ds4p_handover(u64 ldd, u64 type, s64 idx, u64 info, u64 base)
 	volatile u32 *cnt;
 	u32 opens;
 
-	if (!dev || !is_ds4_dev(dev) || !on_usb(S32(dev, DEV_ID)))
+	if (!dev || U16(dev, 0x2A) != 0x054C || !mine(U16(dev, 0x2C)) || !on_usb(S32(dev, DEV_ID)))
 		return CALL4(c->opd_hand_next, ldd, type, (u64)idx, info);
 	mac = usb_bdaddr(S32(dev, DEV_ID));
 	for (b = 0; mac && b < n; b++) {
 		t = U64(act, 8 * b);
-		if (!t || t == dev || !is_ds4_dev(t) ||
+		if (!t || t == dev || family(t) != family(dev) ||
 		    B8(t, 0x20) != 2 || B8(t, 0x54) || !B8(t, 0x15) || !U64(reg, 8 * b) ||
 		    resolve_bdaddr(S32(t, DEV_ID)) != mac)
 			continue;
@@ -293,7 +310,7 @@ long ds4p_attach(u64 ldd, s32 id, u64 base)
 
 	if (on_usb(id) && CALL3(DS5K_OPD_HID_INFO, (u64)id, (u64)info, 0) == 0 &&
 	    info[14] == 0x05 && info[15] == 0x4C &&
-	    is_ds4_pid((u16)(info[16] << 8 | info[17]))) {
+	    mine((u16)(info[16] << 8 | info[17]))) {
 		c->attach_obj = ldd;
 		c->defer_left = DEFER_ROUNDS;
 		return usb_decide(c, id);
@@ -304,6 +321,17 @@ long ds4p_attach(u64 ldd, s32 id, u64 base)
 void ds4p_defer(s32 id, u64 base)
 {
 	usb_decide(pctx_of(base), id);
+}
+
+/* one copy each of the word patch (with its cache flush) and the OPD set */
+static __attribute__((noinline)) void pw(u64 addr, u32 val)
+{
+	patch32(addr, val);
+}
+
+static __attribute__((noinline)) void so(u64 *opd, u64 entry)
+{
+	set_opd(opd, entry);
 }
 
 __attribute__((noinline)) static u32 branch(u64 from, u64 to, int link)
@@ -375,30 +403,31 @@ long ds4p_entry(u64 base, u64 *stubs)
 	/* FUN_E3D00 waits until VSH has given flags for a VID/PID: as ds5p */
 	CALL4(DS5K_OPD_PM_FLAGS, 0x054C, 0x05C4, 1, 1);
 	CALL4(DS5K_OPD_PM_FLAGS, 0x054C, 0x09CC, 1, 1);
-	set_opd(c->opd_import, base + stubs[0]);
+	CALL4(DS5K_OPD_PM_FLAGS, 0x054C, 0x0DF2, 1, 1);    /* DualSense Edge */
+	so(c->opd_import, base + stubs[0]);
+	c->p5 = (u64)p;                  /* ds4p_need_key (Edge), handover */
 	sync();
-	patch32(DS5K_PM_GETID, w[1]);
-	patch32(DS5K_PM_SETID, w[2]);
-	patch32(DS5K_PM_DONE, w[3]);
-	patch32(DS5K_PM_REGISTER, w[4]);
-	patch32(DS5K_PM_PAIRED, w[5]);
-	patch32(DS5K_PM_MATCH_B, w[0]);
+	pw(DS5K_PM_GETID, w[1]);
+	pw(DS5K_PM_SETID, w[2]);
+	pw(DS5K_PM_DONE, w[3]);
+	pw(DS5K_PM_REGISTER, w[4]);
+	pw(DS5K_PM_PAIRED, w[5]);
+	pw(DS5K_PM_MATCH_B, w[0]);
 	c->pair_ok = 1;
 	c->import_left = IMPORT_ROUNDS;
 	ds4p_import(0, base);
 	/* handover and attach: only over ds5p's own hooks */
-	c->p5 = (u64)p;
 	{
 		u64 hn = into_ds5p(DS5K_HGM_REG_CALL, 1, p5);
 		u32 wh = branch(DS5K_HGM_REG_CALL, base + stubs[7], 1);
 		if (p->have_ds5k && hn && wh &&
 		    U64(DS5K_LDD_VTABLE, DS5K_LDD_VT_ATTACH) == (u64)p->opd_attach) {
-			set_opd(c->opd_hand_next, hn);
+			so(c->opd_hand_next, hn);
 			c->prev_attach = (u64)p->opd_attach;
-			set_opd(c->opd_attach, base + stubs[8]);
-			set_opd(c->opd_defer, base + stubs[9]);
+			so(c->opd_attach, base + stubs[8]);
+			so(c->opd_defer, base + stubs[9]);
 			sync();
-			patch32(DS5K_HGM_REG_CALL, wh);
+			pw(DS5K_HGM_REG_CALL, wh);
 			U64(DS5K_LDD_VTABLE, DS5K_LDD_VT_ATTACH) = (u64)c->opd_attach;
 			c->have_hand = 1;
 		}

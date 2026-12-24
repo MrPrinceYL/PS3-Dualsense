@@ -199,6 +199,15 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
   untouched. Swap only through `FUN_12ABC4` (it flushes first, -1 while a card is
   being written). Never put one card in both slots (two RAM copies overwrite each
   other's saves). `NEX_STATE` (0x78 bytes) is now full.
+- The separate project PS3-Headset-Output (`E:\PS3-Headset-Output`) patches the
+  same emulator on top of this patch: its code at `0x2F0000..0x2FF940` (top of the
+  zero tail), its pointer at `0x31753F8` (.bss, just below `NEX_STATE`), a driver
+  hook at `0x5ED58`, and it chains the page-1 vtable slots and the text call
+  `0x270CE4` (it saves our OPDs/thunk and calls them for every item that is not
+  its own, ids `0x60..0x6B`). So: keep nexvmc below `0x2F0000`, never use
+  `0x31753F8` or `0x5ED58`, keep menu ids below `0x60`. `make_ps2_netemu.py`
+  builds from the original backup and so removes the headset patch: run the
+  headset installer again afterwards.
 - A swap in the emulator is **not** copied to the XMB (user decision, 2026-12-23).
   Tried and reverted: nex wrote swaps to a file, the plugin passed them to the XMB
   through basic_plugins' game_plugin entry (`+0x188`, the PS1 emulator's

@@ -38,6 +38,7 @@ DualSense, patched at run time by two small kernel payloads.
 | Rumble, Sixaxis motion, pressure-style triggers | Yes |
 | Player number on the controller | Player LEDs plus a lightbar colour per port (port 1 = blue) |
 | PS2 emulator (`ps2_netemu`, PS2 games): Bluetooth, PS button, USB | Yes, after a one-click patch of the emulator (below): same behaviour as in the XMB (pairing, cable handover, charge-only, rumble, LEDs, battery, motion, pressure) |
+| Other PS2 emulator patches ([PS3-PS2NetEMU-MCSlots](https://github.com/MrPrinceYL/PS3-PS2NetEMU-MCSlots), [PS3-Headset-Output](https://github.com/MrPrinceYL/PS3-Headset-Output)) | Work together with it, in any order of installation; each one can be updated or removed on its own |
 
 Supported: DualSense (`054c:0ce6`). The DualSense Edge (`054c:0df2`) gets the
 input, rumble and motion handling but not the USB pairing. DualShock 4 and

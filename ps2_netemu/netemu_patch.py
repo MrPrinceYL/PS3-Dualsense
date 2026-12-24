@@ -21,14 +21,19 @@
      report 0x31), battery, PS button, over BT and USB; the BT read takes
      the extended report the pad then sends (too long for the emulator's
      buffer); LEDs follow the port of the emulator's pad manager. Log: /dev_hdd0/tmp/ds5ne.log (tools/ds5ne_log.py).
+     The DualShock 4 (experimental) the same way: A and B with its own
+     record (src/kernel/ds4_bt_record.bin), features 0x12/0x13, report 0x11.
 
 The PS menu entries "Assign Slots" and "Headset Volume" are separate projects
 (PS3-PS2NetEMU-MCSlots, PS3-Headset-Output): their installers patch the
 emulator on top of this patch, in the zero tail of the text segment
-(0x2900AC..0x2FF940), which this patch leaves untouched.
+(0x2900AC..0x2FF940, netemu_chain.py), at 0x2E0000 and 0x2F0000. This patch
+takes only 0x2D0000..0x2E0000 there (nex), which no link uses (PITFALLS,
+"Shared PS2 emulator chain").
 
-Code goes into a zero gap of the text segment (Cobra's own netemu code ends
-at 0x47D0). Usage: python netemu_patch.py in.elf out.elf (make_ps2_netemu.py does it all)"""
+Patches A, B, E, tables and templates go into a zero gap of the text segment
+(Cobra's own netemu code ends at 0x47D0). Usage: python netemu_patch.py in.elf
+out.elf (make_ps2_netemu.py does it all)"""
 import os
 import struct
 import sys
@@ -37,34 +42,38 @@ TEXT_OFF = 0x10000                    # file offset of VA 0 (segment 0)
 DATA_SEG = (0x821000, 0x761000)       # VA, file offset
 TOC = 0x751280
 # free in the 4.84 netemu: 0x4800..0x7E00, zero (text section 0x3800..0x7FF0,
-# its code ends at 0x47C7). Layout: patches A, B, E | nex OPDs | BT record
-# template | pads path | nex.
-CAVE, CAVE_END = 0x4800, 0x4940
+# its code ends at 0x47C7). Layout: pad type table | nex OPDs | BT record
+# template | pads path | patches A, B, E | DS4 BT record template. nex: in
+# the zero tail.
+CAVE, CAVE_END = 0x4C40, 0x4E00
+LOW, LOW_END = 0x4800, 0x7E00
 MEMCPY = 0x118A90
 VT_REPORT_SLOT = 0x939190 + 0x68      # holds its OPD (0x7360A0)
 REPORT_OPD = 0x7360A0
 HERE = os.path.dirname(os.path.abspath(__file__))
-TPL = next(p for p in (os.path.join(HERE, 'ds5_bt_record.bin'),               # release zip
-                       os.path.join(HERE, '..', 'src', 'kernel', 'ds5_bt_record.bin'))  # repo
-           if os.path.exists(p))
+def _find(name):  # release zip, repo
+    return next(p for p in (os.path.join(HERE, name), os.path.join(HERE, '..', 'src', 'kernel', name))
+                if os.path.exists(p))
+TPL = _find('ds5_bt_record.bin')
+TPL4 = _find('ds4_bt_record.bin')
 VT_IOCTL_SLOT = 0x939190 + 0x50       # holds its OPD (0x735DB8)
 IOCTL_OPD = 0x735DB8
 UFS_OPEN, UFS_READ, UFS_CLOSE = 0x1ECC5C, 0x1ED5CC, 0x1ECB10   # as FUN_11AF94 uses them
 BOOTPARAM_SET = 0x11B1B4              # FUN_11AF94: BT table read, sth r27,0x2254(r30)
 PADS_PATH = 0x4C20                    # path of the file the plugin writes (DS45_NETEMU_FILE)
 REC = 0x218
-NEX = next(p for p in (os.path.join(HERE, 'nex.bin'),                          # release zip
-                       os.path.join(HERE, '..', 'src', 'kernel', 'nex.bin'))   # repo
-           if os.path.exists(p))
-PADTYPE = 0x4C40                      # copy of the pad type table, DualSense added
-NEX_BASE, NEX_END = 0x4D20, 0x7E00    # src/kernel/nex.ld
+NEX = _find('nex.bin')
+PADTYPE = 0x4800                      # copy of the pad type table, DualSense and DS4 added
+NEX_BASE, NEX_END = 0x2D0000, 0x2E0000  # src/kernel/nex.ld; zero tail, no link uses it
 # pad type table of the emulator's pad module (FUN_BC168 and others, only
 # through this TOC entry): {VID, PID, 8 flags} x n after a 0x16-byte header,
 # ends with FFFF FFFF. A pad not listed gets no battery query (shown as
 # "Charge Complete", 0xEF) and the unknown-pad defaults. As in the XMB, the
-# DualSense is a DS3 there: its entries carry the DS3's (054C:0268) flags.
+# DualSense and the DS4 are DS3s there: their entries carry the DS3's
+# (054C:0268) flags.
 PADTYPE_TOC, PADTYPE_ORIG = 0x751280 - 0x5B80, 0x306E10
 NEX_TPL = 0x49B0                      # src/kernel/nex.c NE_TPL; patch A copies its SDP record
+NEX_TPL4 = 0x4E00                     # src/kernel/nex.c NE_TPL4: the DS4's
 KEY_SITE, MEMSET = 0xE2824, 0x118A3C       # FUN_E27AC: bl memset(obj+0xA0, 0, 16), the link key
 RX_SITE, MFCR_R12 = 0xA97C4, 0x7D800026   # FUN_A97C4 (BT HID read): mfcr r12
 HAND_SITE, REG_CALL = 0x10EAEC, 0xCCF88  # FUN_10E9BC: bl FUN_CCF88 (register a HID gamepad)
@@ -144,6 +153,10 @@ def main(src, dst):
     sdp_len = struct.unpack('>H', tpl[0x76:0x78])[0]
     sdp = tpl[0x78:0x78 + sdp_len]
     assert tpl[2:6] == bytes.fromhex('054c0ce6') and sdp[0] == 0x36 and sdp_len <= 0x1F6
+    tpl4 = open(TPL4, 'rb').read()
+    sdp4_len = struct.unpack('>H', tpl4[0x76:0x78])[0]
+    assert len(tpl4) == 0x26E and tpl4[2:6] == bytes.fromhex('054c05c4') and \
+        tpl4[0x78] == 0x36 and sdp4_len <= 0x1F6
 
     def w32(va, v): elf[TEXT_OFF + va:TEXT_OFF + va + 4] = struct.pack('>I', v)
     def r32(va): return struct.unpack('>I', elf[TEXT_OFF + va:TEXT_OFF + va + 4])[0]
@@ -155,18 +168,25 @@ def main(src, dst):
         assert r32(va) == v, 'unexpected code at %x: %08x' % (va, r32(va))
     vt = DATA_SEG[1] + VT_REPORT_SLOT - DATA_SEG[0]
     assert struct.unpack('>Q', elf[vt:vt + 8])[0] == REPORT_OPD
-    assert elf[TEXT_OFF + CAVE:TEXT_OFF + NEX_END] == bytes(NEX_END - CAVE)
+    assert elf[TEXT_OFF + LOW:TEXT_OFF + LOW_END] == bytes(LOW_END - LOW)
+    assert elf[TEXT_OFF + NEX_BASE:TEXT_OFF + NEX_END] == bytes(NEX_END - NEX_BASE)
 
     a = Asm(CAVE)
     # -- A: r0 = entry PID ^ 054C0000 (from the 05AF test), r29 = record ----
     a.label('A')
     a(cmpwi7(0, 0x0CE6)); a.br('beq7', 'A_ds')
     a(cmpwi7(0, 0x0DF2)); a.br('beq7', 'A_ds')
+    a(cmpwi7(0, 0x05C4)); a.br('beq7', 'A_ds4')
+    a(cmpwi7(0, 0x09CC)); a.br('beq7', 'A_ds4')
     a(lwz(0, 0x158, 1)); a.br('b', 0xBAA6C)            # as before: next entry
+    a.label('A_ds4')                                  # r4 = SDP record, r5 = its length
+    a(lis(4, (NEX_TPL4 + 0x78) >> 16), ori(4, 4, (NEX_TPL4 + 0x78) & 0xFFFF), li(5, sdp4_len))
+    a.br('b', 'A_rec')
     a.label('A_ds')
+    a(lis(4, (NEX_TPL + 0x78) >> 16), ori(4, 4, (NEX_TPL + 0x78) & 0xFFFF), li(5, sdp_len))
+    a.label('A_rec')
     a(lwz(9, 0xC, 29), oris(9, 9, 0x4000), stw(9, 0xC, 29))
-    a(li(0, sdp_len), sth(0, 0x20, 29))
-    a(addi(3, 29, 0x22), lis(4, (NEX_TPL + 0x78) >> 16), ori(4, 4, (NEX_TPL + 0x78) & 0xFFFF), li(5, sdp_len))
+    a(sth(5, 0x20, 29), addi(3, 29, 0x22))
     a.br('bl', MEMCPY); a(NOP)                        # same TOC: no r2 restore
     a(lwz(0, 0x158, 1)); a.br('b', 0xBAA6C)
 
@@ -174,6 +194,8 @@ def main(src, dst):
     a.label('B')
     a(lwz(0, 8, 29), lis(12, 0x054C), ori(12, 12, 0x0CE6), cmpw7(0, 12)); a.br('beq7', 'B_ds')
     a(lis(12, 0x054C), ori(12, 12, 0x0DF2), cmpw7(0, 12)); a.br('beq7', 'B_ds')
+    a(lis(12, 0x054C), ori(12, 12, 0x05C4), cmpw7(0, 12)); a.br('beq7', 'B_ds')
+    a(lis(12, 0x054C), ori(12, 12, 0x09CC), cmpw7(0, 12)); a.br('beq7', 'B_ds')
     a.label('B_cont')
     a(cmpwi7(31, 0xF)); a.br('b', 0xBB820)
     a.label('B_ds')
@@ -211,7 +233,7 @@ def main(src, dst):
     code = a.link()
 
     opd_va = NEX_OPDS                               # OPDs of nex's entries, 7 x 16
-    assert CAVE + len(code) <= CAVE_END <= opd_va and opd_va + 4 * 16 <= NEX_TPL
+    assert CAVE + len(code) <= CAVE_END <= NEX_TPL4 and opd_va + 4 * 16 <= NEX_TPL
     elf[TEXT_OFF + CAVE:TEXT_OFF + CAVE + len(code)] = code
     opd_d = opd_va + 16
     vi = DATA_SEG[1] + VT_IOCTL_SLOT - DATA_SEG[0]
@@ -228,13 +250,13 @@ def main(src, dst):
     nex = open(NEX, 'rb').read()
     # 6 pairing thunks, boot, report, ioctl, rx, key, handover, read38, read40
     ent = struct.unpack('>14Q', nex[:112])
-    assert elf[TEXT_OFF + NEX_BASE:TEXT_OFF + NEX_END] == bytes(NEX_END - NEX_BASE)
     assert NEX_BASE + len(nex) <= NEX_END and len(tpl) == 0x26E
-    assert NEX_TPL + len(tpl) <= PADS_PATH and PADS_PATH + 32 <= PADTYPE
-    assert elf[TEXT_OFF + NEX_TPL:TEXT_OFF + NEX_TPL + len(tpl)] == bytes(len(tpl))
+    assert NEX_TPL + len(tpl) <= PADS_PATH and PADS_PATH + 32 <= CAVE
+    assert NEX_TPL4 + len(tpl4) <= LOW_END
     assert all(NEX_BASE <= e < NEX_BASE + len(nex) for e in ent)
     elf[TEXT_OFF + NEX_BASE:TEXT_OFF + NEX_BASE + len(nex)] = nex
     elf[TEXT_OFF + NEX_TPL:TEXT_OFF + NEX_TPL + len(tpl)] = tpl
+    elf[TEXT_OFF + NEX_TPL4:TEXT_OFF + NEX_TPL4 + len(tpl4)] = tpl4
     for site, word, k, link in PM_SITES:
         assert r32(site) == word, 'unexpected code at %x: %08x' % (site, r32(site))
         w32(site, branch_word(site, ent[k], link))
@@ -255,7 +277,7 @@ def main(src, dst):
         o = DATA_SEG[1] + slot - DATA_SEG[0]
         assert struct.unpack('>Q', elf[o:o + 8])[0] == orig
         elf[o:o + 8] = struct.pack('>Q', opd(2 + k, ent[12 + k]))
-    # pad type table: DualSense and Edge as DS3
+    # pad type table: DualSense, Edge and DS4 as DS3
     o = 0x310000 + PADTYPE_TOC - 0x300000          # TOC: segment 1
     assert struct.unpack('>Q', elf[o:o + 8])[0] == PADTYPE_ORIG
     src_t = 0x310000 + PADTYPE_ORIG - 0x300000
@@ -264,11 +286,12 @@ def main(src, dst):
         ents.append(bytes(elf[k:k + 12]))
         k += 12
     assert len(ents) == 12 and ents[0][:4] == bytes.fromhex('054c0268')
-    assert not any(e[:2] == b'\x05\x4c' and e[2:4] in (b'\x0c\xe6', b'\x0d\xf2') for e in ents)
+    added = [bytes.fromhex(p) for p in ('054c0ce6', '054c0df2', '054c05c4', '054c09cc')]
+    assert not any(e[:4] in added for e in ents)
     ds3 = ents[0][4:]
-    ents[1:1] = [bytes.fromhex('054c0ce6') + ds3, bytes.fromhex('054c0df2') + ds3]
+    ents[1:1] = [p + ds3 for p in added]
     table = bytes(elf[src_t:src_t + 0x16]) + b''.join(ents) + bytes(elf[k:k + 12])
-    assert PADTYPE + len(table) <= NEX_BASE
+    assert PADTYPE + len(table) <= NEX_OPDS
     assert elf[TEXT_OFF + PADTYPE:TEXT_OFF + PADTYPE + len(table)] == bytes(len(table))
     elf[TEXT_OFF + PADTYPE:TEXT_OFF + PADTYPE + len(table)] = table
     elf[o:o + 8] = struct.pack('>Q', PADTYPE)
@@ -283,8 +306,8 @@ def main(src, dst):
     w32(KEY_SITE, branch_word(KEY_SITE, ent[10]) | 1)
 
     open(dst, 'wb').write(elf)
-    print('code %#x..%#x, opd %#x, tpl %#x, nex %#x..%#x (%d bytes free)' %
-          (CAVE, CAVE + len(code), opd_va, NEX_TPL, NEX_BASE, NEX_BASE + len(nex),
+    print('code %#x..%#x, opd %#x, tpl %#x, ds4 tpl %#x, nex %#x..%#x (%d bytes free)' %
+          (CAVE, CAVE + len(code), opd_va, NEX_TPL, NEX_TPL4, NEX_BASE, NEX_BASE + len(nex),
            NEX_END - NEX_BASE - len(nex)))
 
 if __name__ == '__main__':

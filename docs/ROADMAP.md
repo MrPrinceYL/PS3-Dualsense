@@ -27,7 +27,7 @@ in Pad-Daten übersetzt, und dort ansetzen.
 | P4 | **Koppeln per USB-Kabel** wie beim DS3 (Kabel rein → gekoppelt), Port bleibt beim Einstecken | **erledigt** (`ds5p`: Kopplung, BT nach Neustart, Wecken per PS-Taste, Übergabe BT → USB auf demselben Port; Vibration und Bewegung per Kabel; am Kabel ausgeschaltet bzw. eingesteckt nur Laden mit orange pulsierender Lichtleiste, PS-Taste verbindet) |
 | P5 | **Lightbar / Player-LEDs** wie die DS3-LEDs; **PS-Menü (PS-Taste halten)** mit allen DS3-Optionen, Akkustand | **erledigt** (LEDs, Lightbar, Akku per ioctl 4 im DS3-Format, Menü-Flag `0x800` wie beim Move) |
 | P7 | **PS2-Emulator** (`ps2_netemu`): Bluetooth, PS-Taste, USB | **erledigt** (`ps2_netemu/`, Installation per Doppelklick; seit v3.1.5 1:1 wie in der XMB: Koppeln, Kabel-Übergabe, Nur-Laden, Vibration, LEDs, Akku, Bewegung, Druck) |
-| P8 | **DualShock 4** in XMB und PS3-Spielen, gemischt mit DS3 und DualSense | **experimentell** (`ds4k`, `ds4p`, v3.2.0; ohne DS4 gebaut, nur der DualSense ist getestet). Koppeln per Kabel über Feature 0x12/0x13 und den echten SDP-Record des DS4 (psdevwiki). Offen: Kabel-Übergabe und Nur-Laden für den DS4, PS2-Emulator (in `nex` sind nur noch 248 Bytes frei, braucht einen eigenen Bereich) |
+| P8 | **DualShock 4** in XMB und PS3-Spielen, gemischt mit DS3 und DualSense | **experimentell** (`ds4k`, `ds4p`, v3.2.0; ohne DS4 gebaut, nur der DualSense ist getestet). Koppeln per Kabel über Feature 0x12/0x13 und den echten SDP-Record des DS4 (psdevwiki). PS2-Emulator ebenso experimentell (`nex` dafür nach `0x2D0000` verschoben, DS4-Schlüssel in `ds4_keys.bin`). Kabel-Übergabe, Nur-Laden, Aufwecken und "Controller ausschalten" in XMB (`ds4p`/`ds4k`) und PS2 (`nex`); Schlüssel gehen in beide Richtungen (ds4p `key_mac`/`itag`) |
 | P6 | **Aufräumen:** alten LDD-Pfad entfernen, Konfiguration vereinfachen, README, Release | offen |
 
 ## P1: Vorgehen
@@ -190,6 +190,10 @@ nur wenn die vtable `0x356EA8` noch die 4.84-Originale enthält. Ersetzt die Slo
   macht dort, was `ds5k`/`ds5p` in der XMB machen. Liegt in freiem Platz der
   Textsektion: Code `0x4800..0x7E00` (Cave `0x4800`, OPDs `0x4940`, BT-Datensatz
   `0x49B0`, Pfad `0x4C20`, Pad-Typ-Tabelle `0x4C40`, `nex` ab `0x4D20`).
+  Ab v3.2.0: Pad-Typ-Tabelle `0x4800`, OPDs `0x4940`, BT-Datensatz `0x49B0`,
+  Pfad `0x4C20`, Patches A/B/E `0x4C40`, DS4-Datensatz `0x4E00`; `nex` in
+  `0x2D0000..0x2E0000` (Null-Bereich am Ende der Textsektion, eigene 64 KiB,
+  kein Kettenglied).
   Protokoll: `/dev_hdd0/tmp/ds5ne.log` (nie löschen, der Emulator kann die
   Datei nicht anlegen), lesen mit `tools/ds5ne_log.py <IP>`.
 - Die Device-Vtable des Emulators (`0x939190`) hat dieselbe Slot-Reihenfolge

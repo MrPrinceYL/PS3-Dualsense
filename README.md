@@ -49,9 +49,11 @@ what `ds5k` does for the DualSense: PS button, rumble, Sixaxis motion,
 pressure-style triggers, battery level, the full PS menu and a lightbar colour
 per port. Pair it by plugging in the USB cable (`ds4p`, like a DS3) or in
 *Settings > Accessory Settings > Manage Bluetooth Devices* (hold Share + PS
-until the lightbar flashes). Not done for the DS4 yet: PS2 games, the cable
-handover (a DS4 plugged in while connected over Bluetooth shows up as a
-second pad) and charge-only mode. DualShock 3, DualShock 4 and
+until the lightbar flashes). Plugging in the cable while it is connected over
+Bluetooth keeps its port (as a DS3), and on the cable while off it only charges
+(orange pulsing lightbar) until you press PS. In PS2 games `nex` does all of
+this as well (experimental). A DS4 paired on either side, XMB or PS2 game,
+works on both. DualShock 3, DualShock 4 and
 DualSense can be mixed on any ports: each pad stays on the system's own
 driver and gets its own port.
 
@@ -60,7 +62,7 @@ driver and gets its own port.
 | DualShock 3 | System driver (unchanged) | System driver (unchanged) | Yes (system) |
 | DualSense | Yes | Yes | Yes |
 | DualSense Edge | Yes | Yes | No |
-| DualShock 4 | Experimental | No | Experimental |
+| DualShock 4 | Experimental | Experimental | Experimental |
 
 ---
 
@@ -195,7 +197,8 @@ are kept.
 
 The plugin keeps the controllers paired over the cable in
 `/dev_hdd0/plugins/ds45pad/ds5_paired.bin` and their Bluetooth link keys in
-`ds5_keys.bin` (shared with PS2 games through `/dev_hdd0/tmp/ds5pads.bin`).
+`ds5_keys.bin` (DualShock 4: `ds4_paired.bin`, `ds4_keys.bin`; shared with
+PS2 games through `/dev_hdd0/tmp/ds5pads.bin`).
 It puts them back into the PS3 on every boot, early enough for a controller
 that switched the console on with its PS button.
 
@@ -223,18 +226,21 @@ through Cobra (four with the DualShock 4 ones):
   wake on the PS button.
 - **`ds4k`** (experimental): the same as `ds5k` for the DualShock 4, on top
   of `ds5k`'s hooks: full report `0x11` over Bluetooth, report `0x01` over
-  USB, output `0x11` / `0x05` for rumble and lightbar.
+  USB, output `0x11` / `0x05` for rumble and lightbar, charge-only mode and
+  "Turn Off the Controller" on the cable.
 - **`ds4p`** (experimental): USB pairing of the DualShock 4 through the same
   pairing manager (features `0x12` / `0x13`), with the DS4's own Bluetooth
-  HID record (from its SDP record as documented on psdevwiki).
+  HID record (from its SDP record as documented on psdevwiki), and the
+  BT-to-USB handover as `ds5p` does it for the DualSense.
 
 **PS2 games** run in a separate emulator (`ps2_netemu`) with its own copy of
 the HID and Bluetooth stack, where neither the plugin nor the payloads run.
 The installer in `ps2_netemu/` patches the emulator file on your PS3 and adds
 **`nex`**, a port of `ds5k` and `ds5p` for the emulator: same report
 translation, rumble, LEDs, battery answer, pairing, cable handover and
-charge-only mode. It also adds the DualSense to the emulator's pad table as a
-DS3, so its PS menu asks for the battery level. The pairing is shared: a
+charge-only mode, and the same for the DualShock 4 (experimental). It also adds the DualSense and the DS4
+to the emulator's pad table as a DS3, so its PS menu asks for the battery
+level. The pairing is shared: a
 controller paired in the XMB works in PS2 games and the other way round.
 
 Details and kernel offsets: [`docs/ROADMAP.md`](docs/ROADMAP.md) (German) and

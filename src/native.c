@@ -149,27 +149,81 @@ void native_poll(void)
  * ones zero): a pad paired by cable in the emulator goes into a free one
  * (src/kernel/nex.c), and at the next boot netemu_import takes its key into
  * DS45_KEYS_FILE. ds5p registers every key of that file once BT is up, so a
- * pad paired on either side works on both. */
+ * pad paired on either side works on both. DS4 (experimental): its keys go
+ * into DS45_DS4_KEYS_FILE (address | PID << 48), never into ds5p's file;
+ * the emulator gets them with the DS4's PID and HID record (ds4p.bin), and
+ * ds4p registers them once BT is up (itag/ikey), as ds5p the DualSense's. */
 #define NE_REC   0x218
 #define KEY_REC  24
+#define ADDR48   0x0000FFFFFFFFFFFFULL
 
 static uint8_t s_nebuf[DS5P_KNOWN * NE_REC];   /* DS45_NETEMU_FILE */
 
+/* link keys the plugin keeps: address (DS4: | PID << 48), key[16] */
+struct klist {
+	const char *file;
+	int n;                                     /* -1: not read yet */
+	uint8_t keys[DS5P_KNOWN * KEY_REC];
+};
+static struct klist s_k5 = { DS45_KEYS_FILE, -1, { 0 } };       /* DualSense */
+static struct klist s_k4 = { DS45_DS4_KEYS_FILE, -1, { 0 } };   /* DS4 */
+
+static void klist_load(struct klist *l)
+{
+	int n;
+
+	if (l->n >= 0)
+		return;
+	n = ds45_read_file(l->file, (char *)l->keys, sizeof l->keys);
+	l->n = n > 0 ? n / KEY_REC : 0;
+}
+
+/* a pad's key into the list and its file; 1 if it changed */
+static int key_put(struct klist *l, uint64_t mac, const uint8_t *key)
+{
+	uint64_t written;
+	int i, fd;
+
+	klist_load(l);
+	for (i = 0; i < l->n && memcmp(l->keys + KEY_REC * i, &mac, 8); i++)
+		;
+	if (i < l->n && !memcmp(l->keys + KEY_REC * i + 8, key, 16))
+		return 0;
+	if (i == l->n) {
+		if (l->n == DS5P_KNOWN) {                 /* drop the oldest */
+			memmove(l->keys, l->keys + KEY_REC, KEY_REC * (DS5P_KNOWN - 1));
+			l->n--;
+		}
+		i = l->n++;
+	}
+	memcpy(l->keys + KEY_REC * i, &mac, 8);
+	memcpy(l->keys + KEY_REC * i + 8, key, 16);
+	if (cellFsOpen(l->file, CELL_FS_O_WRONLY | CELL_FS_O_CREAT |
+	               CELL_FS_O_TRUNC, &fd, NULL, 0) == CELL_FS_SUCCEEDED) {
+		cellFsWrite(fd, l->keys, (uint64_t)l->n * KEY_REC, &written);
+		cellFsClose(fd);
+	}
+	return 1;
+}
+
+static int is_ds4_pid(uint16_t pid)
+{
+	return pid == 0x05C4 || pid == 0x09CC;
+}
+
 /* Pads paired in the PS2 emulator: their key from DS45_NETEMU_FILE into
- * DS45_KEYS_FILE (before netemu_save rewrites the file). A pad holds one
- * key for this console: the emulator's is the newer one where they differ
- * (the emulator pairs again only a pad whose key it lacks). */
+ * DS45_KEYS_FILE (DS4: DS45_DS4_KEYS_FILE), before netemu_save rewrites
+ * the file. A pad holds one key for this console: the emulator's is the
+ * newer one where they differ (the emulator pairs again only a pad whose
+ * key it lacks). */
 static void netemu_import(void)
 {
-	static uint8_t keys[DS5P_KNOWN * KEY_REC];
 	const uint8_t *r;
 	uint64_t mac;
-	uint64_t written;
-	int nk, n, i, k, fd, changed = 0;
+	uint16_t pid;
+	int n, i, changed = 0;
 
 	n = ds45_read_file(DS45_NETEMU_FILE, (char *)s_nebuf, sizeof s_nebuf);
-	nk = ds45_read_file(DS45_KEYS_FILE, (char *)keys, sizeof keys);
-	nk = nk > 0 ? nk / KEY_REC : 0;
 	for (i = 0; n > 0 && i < n / NE_REC; i++) {
 		r = s_nebuf + NE_REC * i;
 		if (r[8] != 0x05 || r[9] != 0x4C)
@@ -178,27 +232,14 @@ static void netemu_import(void)
 		      ((uint64_t)r[1] << 16) | ((uint64_t)r[2] << 8) | r[3];
 		if (!mac)
 			continue;
-		for (k = 0; k < nk && memcmp(keys + KEY_REC * k, &mac, 8); k++)
-			;
-		if (k < nk && !memcmp(keys + KEY_REC * k + 8, r + 0x10, 16))
-			continue;
-		if (k == nk) {
-			if (nk == DS5P_KNOWN) {               /* drop the oldest */
-				memmove(keys, keys + KEY_REC, KEY_REC * (DS5P_KNOWN - 1));
-				nk--;
-			}
-			k = nk++;
-			memcpy(keys + KEY_REC * k, &mac, 8);
-		}
-		memcpy(keys + KEY_REC * k + 8, r + 0x10, 16);
-		changed++;
+		pid = (uint16_t)(r[10] << 8 | r[11]);
+		if (is_ds4_pid(pid))
+			changed += key_put(&s_k4, mac | (uint64_t)pid << 48, r + 0x10);
+		else
+			changed += key_put(&s_k5, mac, r + 0x10);
 	}
-	if (!changed || cellFsOpen(DS45_KEYS_FILE, CELL_FS_O_WRONLY | CELL_FS_O_CREAT |
-	                           CELL_FS_O_TRUNC, &fd, NULL, 0) != CELL_FS_SUCCEEDED)
-		return;
-	cellFsWrite(fd, keys, (uint64_t)nk * KEY_REC, &written);
-	cellFsClose(fd);
-	ds45_boot_mark_hex("netemu_import", (uint32_t)changed);
+	if (changed)
+		ds45_boot_mark_hex("netemu_import", (uint32_t)changed);
 }
 
 /* Load the ds5k kernel payload (src/kernel): extended DualSense reports,
@@ -207,6 +248,7 @@ static void netemu_import(void)
  * another kernel, loads nothing. */
 static uint64_t s_known[DS5P_KNOWN];   /* DS45_PAIRED_FILE */
 static uint8_t  s_tpl[DS5P_TPL_SIZE];  /* BT HID record of the DualSense (ds5p.bin) */
+static uint8_t  s_tpl4[DS5P_TPL_SIZE]; /* the DS4's (ds4p.bin), for the PS2 emulator */
 static int      s_nknown;
 static uint64_t s_pctx;                /* ds5p context in LV2, 0 = none */
 
@@ -327,9 +369,22 @@ void native_load_kernel(void)
 		ds45_boot_mark("ds4p_no_file");
 		return;
 	}
+	memcpy(s_tpl4, img + DS4P_TPL_OFF, sizeof s_tpl4);
 	n = ds45_read_file(DS45_DS4_PAIRED_FILE, (char *)s_known4, sizeof s_known4);
 	s_nknown4 = n > 0 ? n / 8 : 0;
 	memcpy(img + DS4P_CTX_OFF + offsetof(struct ds4p_ctx, known), s_known4, sizeof s_known4);
+	{	/* the DS4 keys the plugin keeps: ds4p registers them once BT is up */
+		struct ds4p_ctx *c4 = (struct ds4p_ctx *)(img + DS4P_CTX_OFF);
+		int k;
+
+		klist_load(&s_k4);
+		memset(c4->itag, 0, sizeof c4->itag);
+		memset(c4->ikey, 0, sizeof c4->ikey);
+		for (k = 0; k < s_k4.n; k++) {
+			memcpy(&c4->itag[k], s_k4.keys + KEY_REC * k, 8);
+			memcpy(c4->ikey[k], s_k4.keys + KEY_REC * k + 8, 16);
+		}
+	}
 	r = run_payload(img, sizeof img, &residence);
 	ds45_boot_mark_hex("ds4p_ret", (uint32_t)r);
 	if (is_kptr(residence) && lv2_peek(residence + DS4P_CTX_OFF) == DS4P_MAGIC &&
@@ -385,36 +440,6 @@ static void paired_save(void)
 }
 
 
-static uint8_t s_keys[DS5P_KNOWN * KEY_REC];      /* DS45_KEYS_FILE */
-static int     s_nkeys = -1;
-
-/* a pad's key into s_keys and the file; 1 if it changed */
-static int key_put(uint64_t mac, const uint8_t *key)
-{
-	uint64_t written;
-	int i, fd;
-
-	for (i = 0; i < s_nkeys && memcmp(s_keys + KEY_REC * i, &mac, 8); i++)
-		;
-	if (i < s_nkeys && !memcmp(s_keys + KEY_REC * i + 8, key, 16))
-		return 0;
-	if (i == s_nkeys) {
-		if (s_nkeys == DS5P_KNOWN) {              /* drop the oldest */
-			memmove(s_keys, s_keys + KEY_REC, KEY_REC * (DS5P_KNOWN - 1));
-			s_nkeys--;
-		}
-		i = s_nkeys++;
-	}
-	memcpy(s_keys + KEY_REC * i, &mac, 8);
-	memcpy(s_keys + KEY_REC * i + 8, key, 16);
-	if (cellFsOpen(DS45_KEYS_FILE, CELL_FS_O_WRONLY | CELL_FS_O_CREAT |
-	               CELL_FS_O_TRUNC, &fd, NULL, 0) == CELL_FS_SUCCEEDED) {
-		cellFsWrite(fd, s_keys, (uint64_t)s_nkeys * KEY_REC, &written);
-		cellFsClose(fd);
-	}
-	return 1;
-}
-
 /* The kernel's link key table (FUN_1104D8): 32 x {u64 address, u32 flags,
  * key[16], pad}; flag 0x8000 key set, 0x1000 BT link up. The key of one of
  * our pads that is connected is the key that pad has: take it when it
@@ -432,17 +457,37 @@ static int key_sync(void)
 	t = lv2_peek(BT_KEYTAB_PP);
 	if (!is_kptr(t))
 		return 0;
+	klist_load(&s_k5);
+	klist_load(&s_k4);
 	for (i = 0; i < 32; i++, t += 32) {
+		struct klist *l = &s_k5;
+		uint64_t tag;
+
 		a = lv2_peek(t);
 		if (!a)
 			continue;
+		tag = a;
 		for (k = 0; k < s_nknown && s_known[k] != a; k++)
 			;
 		if (k == s_nknown) {
-			for (k = 0; k < s_nkeys && memcmp(s_keys + KEY_REC * k, &a, 8); k++)
+			for (k = 0; k < s_k5.n && memcmp(s_k5.keys + KEY_REC * k, &a, 8); k++)
 				;
-			if (k == s_nkeys)
-				continue;
+			if (k == s_k5.n) {                /* a DS4: tag with its PID */
+				l = &s_k4;
+				for (k = 0; k < s_nknown4 && (s_known4[k] & ADDR48) != a; k++)
+					;
+				if (k < s_nknown4)
+					tag = s_known4[k];
+				else {
+					for (k = 0; k < s_k4.n; k++) {
+						memcpy(&tag, s_k4.keys + KEY_REC * k, 8);
+						if ((tag & ADDR48) == a)
+							break;
+					}
+					if (k == s_k4.n)
+						continue;
+				}
+			}
 		}
 		w[0] = lv2_peek(t + 8);                   /* flags in the high word */
 		if ((w[0] & 0x0000900000000000ULL) != 0x0000900000000000ULL)
@@ -452,28 +497,55 @@ static int key_sync(void)
 		if (!((w[0] & 0xFFFFFFFFULL) | w[1] | w[2] >> 32))
 			continue;
 		memcpy(key, (uint8_t *)w + 4, 16);        /* entry bytes 12..27 */
-		changed |= key_put(a, key);
+		changed |= key_put(l, tag, key);
 	}
 	return changed;
+}
+
+/* the records of one key list into buf from record n on, newest first;
+ * pid 0: the PID from the key's tag (DS4). Returns the new count. */
+static int ne_records(uint8_t *buf, int n, const struct klist *l, const uint8_t *tpl, uint16_t pid)
+{
+	uint16_t sdp_len = (uint16_t)((tpl[0x76] << 8) | tpl[0x77]);
+	uint64_t mac;
+	uint16_t p;
+	uint8_t *r;
+	int j;
+
+	if (!sdp_len || sdp_len > NE_REC - 0x22 || 0x78 + sdp_len > DS5P_TPL_SIZE)
+		return n;
+	for (j = l->n - 1; j >= 0 && n < DS5P_KNOWN; j--) {
+		memcpy(&mac, l->keys + KEY_REC * j, 8);
+		p = pid ? pid : (uint16_t)(mac >> 48);
+		r = buf + NE_REC * n++;
+		r[1] = (uint8_t)(mac >> 16); r[2] = (uint8_t)(mac >> 8); r[3] = (uint8_t)mac;
+		r[4] = (uint8_t)(mac >> 24); r[6] = (uint8_t)(mac >> 40); r[7] = (uint8_t)(mac >> 32);
+		r[8] = 0x05; r[9] = 0x4C; r[10] = (uint8_t)(p >> 8); r[11] = (uint8_t)p;
+		r[12] = 0x40;                                 /* as the emulator's own pads */
+		memcpy(r + 0x10, l->keys + KEY_REC * j + 8, 16);
+		r[0x20] = (uint8_t)(sdp_len >> 8); r[0x21] = (uint8_t)sdp_len;
+		memcpy(r + 0x22, tpl + 0x78, sdp_len);
+	}
+	return n;
 }
 
 static void netemu_save(void)
 {
 	static uint32_t s_tick;
-	static uint32_t s_npair;
+	static uint32_t s_npair, s_npair4;
+	static int s_once;
 	uint8_t *buf = s_nebuf;
 	uint64_t mac;
 	uint32_t np;
-	uint16_t sdp_len;
-	int j, n, fd, changed = 0;
+	int n, fd, changed = 0;
 	uint64_t written;
-	uint8_t *r;
 
 	if (!s_pctx)
 		return;
-	if (s_nkeys < 0) {
-		n = ds45_read_file(DS45_KEYS_FILE, (char *)s_keys, sizeof s_keys);
-		s_nkeys = n > 0 ? n / KEY_REC : 0;
+	if (!s_once) {
+		s_once = 1;
+		klist_load(&s_k5);
+		klist_load(&s_k4);
 		changed = 1;                              /* write once per boot */
 	}
 	np = (uint32_t)lv2_peek(s_pctx + offsetof(struct ds5p_ctx, pair_ok));   /* low word: n_pair */
@@ -485,26 +557,30 @@ static void netemu_save(void)
 
 			k2[0] = lv2_peek(s_pctx + offsetof(struct ds5p_ctx, key));
 			k2[1] = lv2_peek(s_pctx + offsetof(struct ds5p_ctx, key) + 8);
-			changed |= key_put(mac, (const uint8_t *)k2);
+			changed |= key_put(&s_k5, mac, (const uint8_t *)k2);
+		}
+	}
+	if (s_p4.ctx) {                                   /* a DS4 USB pairing (ds4p) */
+		np = (uint32_t)lv2_peek(s_p4.ctx + offsetof(struct ds4p_ctx, pair_ok));   /* low word: n_pair */
+		if (np != s_npair4) {
+			s_npair4 = np;
+			mac = lv2_peek(s_p4.ctx + offsetof(struct ds4p_ctx, key_mac));   /* | PID << 48 */
+			if (mac & ADDR48) {
+				uint64_t k2[2];
+
+				k2[0] = lv2_peek(s_p4.ctx + offsetof(struct ds4p_ctx, key));
+				k2[1] = lv2_peek(s_p4.ctx + offsetof(struct ds4p_ctx, key) + 8);
+				changed |= key_put(&s_k4, mac, (const uint8_t *)k2);
+			}
 		}
 	}
 	if ((++s_tick & 63) == 0)
 		changed |= key_sync();
-	sdp_len = (uint16_t)((s_tpl[0x76] << 8) | s_tpl[0x77]);
-	if (!changed || !sdp_len || sdp_len > NE_REC - 0x22 || 0x78 + sdp_len > DS5P_TPL_SIZE)
+	if (!changed)
 		return;
 	memset(buf, 0, sizeof s_nebuf);
-	for (n = 0, j = s_nkeys - 1; j >= 0; j--) {        /* newest first */
-		r = buf + NE_REC * n++;
-		memcpy(&mac, s_keys + KEY_REC * j, 8);
-		r[1] = (uint8_t)(mac >> 16); r[2] = (uint8_t)(mac >> 8); r[3] = (uint8_t)mac;
-		r[4] = (uint8_t)(mac >> 24); r[6] = (uint8_t)(mac >> 40); r[7] = (uint8_t)(mac >> 32);
-		r[8] = 0x05; r[9] = 0x4C; r[10] = 0x0C; r[11] = 0xE6;
-		r[12] = 0x40;                                 /* as the emulator's own pads */
-		memcpy(r + 0x10, s_keys + KEY_REC * j + 8, 16);
-		r[0x20] = (uint8_t)(sdp_len >> 8); r[0x21] = (uint8_t)sdp_len;
-		memcpy(r + 0x22, s_tpl + 0x78, sdp_len);
-	}
+	n = ne_records(buf, 0, &s_k5, s_tpl, 0x0CE6);
+	n = ne_records(buf, n, &s_k4, s_tpl4, 0);
 	if (cellFsOpen(DS45_NETEMU_FILE, CELL_FS_O_WRONLY | CELL_FS_O_CREAT |
 	               CELL_FS_O_TRUNC, &fd, NULL, 0) != CELL_FS_SUCCEEDED)
 		return;

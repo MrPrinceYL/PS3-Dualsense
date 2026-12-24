@@ -136,6 +136,11 @@ static void send_output(struct ds4k_ctx *c, struct ds5k_ctx *k, struct ds5k_slot
 	}
 	if (k->enable & DS5K_EN_LEDS) {
 		rgb = lightbar_rgb(s->port);
+		if (s->off) {                        /* charge only: orange, ~2 s breathing */
+			u32 ph = (u32)(timebase() / (TB_PER_MS * 8)) & 255;
+			u32 v = (ph < 128 ? ph * 2 : (255 - ph) * 2) >> 2;
+			rgb = v << 16 | (v * 3 / 10) << 8;
+		}
 		m[0] |= 0x02;
 		m[5] = (u8)(rgb >> 16);
 		m[6] = (u8)(rgb >> 8);
@@ -262,6 +267,26 @@ long ds4k_report(u64 dev, u8 *buf, u64 len, u64 flag, u64 base)
 			s->pending = 1;
 		}
 		capture(s, buf + 1);
+		/* off (PS menu, or plugged in without a BT twin, ds4p): charge
+		 * only, the lightbar pulses orange; the PS button (byte 7 bit 0)
+		 * registers the pad (ds5p's wake), as ds5k for the DualSense */
+		if (B8(dev, DEV_UNREG)) {
+			if (!s->off) {
+				s->off = 1;
+				s->port = 0;
+			}
+			if (now - s->last_send_tb > PULSE_GAP_MS * TB_PER_MS)
+				send_output(c, k, s, dev);
+			if ((buf[7] & 1) && s->off == 1 && k->wake &&
+			    CALL3(DS5K_OPD_TIMER, DEFER_US, k->wake, dev) == 0)
+				s->off = 2;
+			/* still through the kernel: it queues the next read */
+			return CALL4(c->prev_report, dev, buf, len, flag);
+		}
+		if (s->off) {
+			s->off = 0;
+			s->pending = 1;              /* lightbar back to the port colour */
+		}
 		update_port(s, dev);
 		if (s->pending && now - s->last_send_tb > SEND_GAP_MS * TB_PER_MS)
 			send_output(c, k, s, dev);
@@ -311,6 +336,23 @@ long ds4k_ioctl(u64 dev, u64 cmd, u64 a, u64 b, u64 cc, u64 base)
 		B8(dev, DEV_CAP70) = (u8)((B8(dev, DEV_CAP70) & ~0x0B) | cap);
 		B8(dev, DEV_RUMBLE_OK) = (k->enable & DS5K_EN_RUMBLE) ? 1 : 0;
 		B8(dev, DEV_KOUT_OK) = 0;
+	}
+	/* "Turn Off the Controller" (ioctl 6) on the cable: as ds5k for the
+	 * DualSense, like a DS3 on USB: leave the system, keep charging, the
+	 * PS button comes back (ds5p's wake). */
+	if ((u8)cmd == 6 && k->wake && B8(dev, 0x20) == 1) {
+		struct ds5k_slot *s = slot_of(c, dev, 0);
+		u64 ldd = U64(dev, 8);
+		int i = B8(dev, 0x14);
+		volatile u32 *cnt = (volatile u32 *)U64(DS5K_HGM_COUNT_P, 0);
+		if (!s || B8(dev, DEV_UNREG) || !U64(U64(ldd, 0x70), 8 * i))
+			return -1;
+		CALL3(DS5K_OPD_HGM_UNREG, ldd, (u64)i, 0);
+		B8(dev, DEV_UNREG) = 1;              /* its detach: nothing to unregister */
+		if (*cnt)
+			(*cnt)--;
+		CALL3(DS5K_OPD_HGM_OPEN, dev, 0, 0); /* VSH closes it: keep the reports */
+		return 0;
 	}
 	/* battery (ioctl 4, one byte), DS3 format: 0..5, 0xEE charging, 0xEF
 	 * full. DS4 status: level 0..10 (on the cable 11 = full, 14/15 =

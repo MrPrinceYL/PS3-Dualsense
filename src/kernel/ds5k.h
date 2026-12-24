@@ -264,6 +264,19 @@ struct ds4p_ctx {
 	u64 opd_import[3];
 	u64 reg_next;       /* ds5p's register thunk */
 	u64 repair_next;    /* ds5p's repair thunk */
+	u64 key_mac;        /* out: last DS4 registered over USB (address | PID << 48) ... */
+	u8  key[16];        /* ... and its link key (the PS2 emulator needs it) */
+	u64 itag[DS5P_KNOWN];    /* in: DS4 keys the plugin keeps (address | PID << 48) ... */
+	u8  ikey[DS5P_KNOWN][16];/* ... registered as soon as BT is up, as ds5p's ikey */
+	u32 n_import;       /* keys registered from ikey[] */
+	u32 n_takeover;     /* DS4 cable handovers */
+	u32 have_hand;      /* handover and attach hooks taken over from ds5p */
+	u32 defer_left;     /* timer rounds left to learn a USB DS4's BT address */
+	u64 attach_obj;     /* HID gamepad LDD object of a held-back USB attach */
+	u64 p5;             /* ds5p's context (wake_dev) */
+	u64 prev_attach;    /* ds5p's attach OPD */
+	u64 opd_hand_next[3];    /* ds5p's handover stub */
+	u64 opd_attach[3], opd_defer[3];
 };
 
 #define DS5K_EN_EXT     1   /* switch to extended reports, translate them */

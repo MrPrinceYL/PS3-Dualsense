@@ -66,7 +66,9 @@ wake; needs ds5k). Each payload is 8 KB, code must stay below its ctx offset
 top of ds5k's vtable hooks, and passes every other device on to ds5k. `ds4p.bin`
 (DS4 USB pairing) loads last, over ds5p's six pairing-manager branches: it
 answers for the DualSense as ds5p did and passes register/repair of non-DS4
-pads on to ds5p's thunks. Template `ds4_bt_record.bin` from
+pads on to ds5p's thunks; it also takes over ds5p's handover call
+(`0xDC04C`) and LDD attach hook and passes every non-DS4 pad on to ds5p's
+(so DualSense handover, charge-only and wake run through ds4p too). Template `ds4_bt_record.bin` from
 `tools/mk_ds4_record.py`. DS4s paired by cable: `ds45pad/ds4_paired.bin`
 (address | PID << 48, user data). Upload to
 `/dev_hdd0/plugins/ds45pad/`; loaded once per boot (reboot to reload). Live stats:
@@ -88,8 +90,10 @@ is only included for old SDKs. `tests/` is stale (references removed symbols).
   (WSL scetool with keys: `re/scetool/`, git-ignored). Patcher: `ps2_netemu/netemu_patch.py`.
   Original backup: `ds45pad/ps2_netemu_ORIGINAL.self` on the console.
 - `src/kernel/nex.c` (+ `nexstart.S`, `nex.ld`) is the in-emulator port of
-  ds5k/ds5p; build with `make nex.bin check` (WSL, as ds5k). Layout in free
-  text space `0x4800..0x7E00`, nex at `0x4D20` (see `netemu_patch.py`).
+  ds5k/ds5p (and ds4k/ds4p for the DS4); build with `make nex.bin check` (WSL,
+  as ds5k). Tables, templates and patches A/B/E in free text space
+  `0x4800..0x7E00`; nex at `0x2D0000..0x2E0000` in the zero tail (its own
+  64 KiB, not a chain link; see `netemu_patch.py` and the PITFALLS chain table).
   Emulator timers are stubs (`FUN_B8D90..B8DC8` return 0, never fire): no
   timer-based logic there. Log: `/dev_hdd0/tmp/ds5ne.log`, never delete it
   (the emulator cannot create it), read with `tools/ds5ne_log.py <IP>`.

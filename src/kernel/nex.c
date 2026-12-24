@@ -45,6 +45,13 @@
  *   ioctl   HID gamepad ioctl (vtable 0x939190+0x50): rumble capability,
  *           battery (ioctl 4, DS3 format)
  *
+ * DualShock 4 (054C:05C4 / 09CC, experimental, not tested on a DS4), as
+ * ds4k/ds4p in the XMB: pairing over USB with features 0x12 / 0x13 and its
+ * own BT template (NE_TPL4); BT report 0x11 (78 bytes) read by rx and handed
+ * on as the short report 0x01 (same layout as its first 9 bytes); output
+ * report 0x11 (BT) / 0x05 (USB); battery, motion, pressure, PS button,
+ * cable handover, charge only, wake and "Turn Off" on the cable.
+ *
  * Connection setup and everything else stay as they are.
  *
  * State: NEX_STATE, the last 0x78 bytes of the emulator's .bss, behind
@@ -117,6 +124,7 @@ typedef long (*fn5)(u64, u64, u64, u64, u64);
 /* written by the patcher */
 #define NE_PADS_PATH     0x4C20ULL   /* "/tmp/ds5pads.bin" (patch E) */
 #define NE_TPL           0x49B0ULL   /* BT HID record of the DualSense (0x26E bytes, patcher NEX_TPL) */
+#define NE_TPL4          0x4E00ULL   /* BT HID record of the DS4 (0x26E bytes, patcher NEX_TPL4) */
 #define TPL_SIZE         0x26E
 
 #define NEX_STATE   0x3175400ULL
@@ -207,6 +215,23 @@ static int is_ds(u16 pid)
 	return pid == 0x0CE6 || pid == 0x0DF2;
 }
 
+static int is_ds4(u16 pid)
+{
+	return pid == 0x05C4 || pid == 0x09CC;
+}
+
+/* DualSense or DS4: the pads nex handles */
+static int is_pad(u16 pid)
+{
+	return is_ds(pid) || is_ds4(pid);
+}
+
+/* BT HID record of a pad (patcher) */
+static u64 tpl_of(u16 pid)
+{
+	return is_ds4(pid) ? NE_TPL4 : NE_TPL;
+}
+
 /* address as the BT database keys it (8 bytes; ds5p mac_key, plugin NE_REC) */
 static void mac_key(u64 mac, volatile u8 *k)
 {
@@ -255,7 +280,7 @@ void nex_boot(const u8 *addr, const u8 *rec)
 {
 	u64 mac;
 
-	if (U16(rec, 2) != 0x054C || !is_ds(U16(rec, 4)))
+	if (U16(rec, 2) != 0x054C || !is_pad(U16(rec, 4)))
 		return;
 	nex_prealloc();
 	mac = key_mac(addr);           /* logged only: on the cable a pad is paired
@@ -292,7 +317,7 @@ void nex_keygen(u8 *k, u64 obj)
 	u64 z = 0, mac = 0, tb;
 	int i, j;
 
-	if (!is_ds(U16(obj, 0x12))) {
+	if (!is_pad(U16(obj, 0x12))) {
 		for (i = 0; i < 16; i++)
 			p[i] = 0;
 		return;
@@ -322,7 +347,8 @@ static void save(u64 mac, u16 pid, const volatile u8 *key)
 	u8 r[0x28] __attribute__((aligned(8)));
 	u8 o[8] __attribute__((aligned(8)));
 	volatile u8 *p = r;
-	const volatile u8 *tpl = (const volatile u8 *)NE_TPL;
+	u64 t = tpl_of(pid);
+	const volatile u8 *tpl = (const volatile u8 *)t;
 	u16 sdp = (u16)((tpl[0x76] << 8) | tpl[0x77]);
 	long fd, n, w;
 	int i, slot = NPADS;
@@ -355,7 +381,7 @@ static void save(u64 mac, u16 pid, const volatile u8 *key)
 	/* every record has the same template: the rest of the slot matches */
 	w = CALL4(NE_OPD_UFS_WRITE, fd, (u64)slot * REC, (u64)r, 0x22);
 	if (w >= 0)
-		w = CALL4(NE_OPD_UFS_WRITE, fd, (u64)slot * REC + 0x22, NE_TPL + 0x78, sdp);
+		w = CALL4(NE_OPD_UFS_WRITE, fd, (u64)slot * REC + 0x22, t + 0x78, sdp);
 	CALL2(NE_OPD_UFS_CLOSE, fd, 0);
 	nex_log(EV_SAVE, w < 0 ? (u32)w : (u32)slot, mac);
 }
@@ -379,7 +405,7 @@ long nex_pair(const u8 *addr, const u8 *key, u64 pid)
 	/* as patch B (FUN_BB6B8): database TOC-0x5D20, which FUN_A4460's
 	 * mutex does not guard; FUN_95AEC takes its own lock */
 	r = CALL3(NE_OPD_BT_KEY, 0, (u64)k, (u64)key);
-	r2 = CALL5(NE_OPD_BT_RECORD, 0, (u64)k, NE_TPL, 0, COD);
+	r2 = CALL5(NE_OPD_BT_RECORD, 0, (u64)k, tpl_of((u16)pid), 0, COD);
 	nex_log(EV_PAIR, (u32)((u16)pid << 16 | (u8)r << 8 | (u8)r2), mac);
 	add_keyed(mac);
 	save(mac, (u16)pid, key);
@@ -412,7 +438,9 @@ long nex_pair(const u8 *addr, const u8 *key, u64 pid)
 #define SEND_GAP_MS   10
 #define INIT_GAP_MS   1000
 #define EXT_MS        1000            /* a converted report within this: extended mode */
-#define OUT_LEN       78
+#define OUT_LEN       78              /* BT output 0x31 (DualSense), 0x11 (DS4) */
+#define OUT_USB       48              /* USB output 0x02 (DualSense) */
+#define OUT_USB4      32              /* USB output 0x05 (DS4) */
 #define RUMBLE_SMALL  0xC0
 #define NSLOT         4
 #define NBD           4
@@ -423,7 +451,7 @@ struct slot {
 	u64 dev, bdaddr, last_send_tb, init_tb;
 	s32 id;
 	u8 usb, ext, pending, port, led_port, small, large, sent_small, sent_large;
-	u8 battery, seq, port_tick, logged, logged_batt, off, l2, r2, tried, pad[7];
+	u8 battery, seq, port_tick, logged, logged_batt, off, l2, r2, tried, ds4, pad[6];
 	u64 plug_tb;
 	s16 acc[3], gyro[3];
 };
@@ -475,9 +503,9 @@ static void nex_prealloc(void)
 	ctx_get(1);
 }
 
-static int dev_ds(u64 dev)
+static int dev_pad(u64 dev)
 {
-	return U16(dev, DEV_VID) == 0x054C && is_ds(U16(dev, DEV_PID));
+	return U16(dev, DEV_VID) == 0x054C && is_pad(U16(dev, DEV_PID));
 }
 
 static __attribute__((noinline)) struct slot *slot_of(struct ctx *c, u64 dev)
@@ -606,7 +634,31 @@ static __attribute__((noinline)) u32 lightbar_rgb(int port)
 	return 0;
 }
 
-/* output report 0x31 (BT) / 0x02 (USB): ds5k's send_output */
+/* DS4 lightbar per port, as ds4k (the PS4's order, dimmed) */
+static __attribute__((noinline)) u32 lightbar_rgb4(int port)
+{
+	if (port == 1) return 0x000040;
+	if (port == 2) return 0x400000;
+	if (port == 3) return 0x004000;
+	if (port == 4) return 0x200020;
+	if (port == 5) return 0x201000;
+	if (port == 6) return 0x001010;
+	if (port == 7) return 0x101010;
+	return 0;
+}
+
+/* DS4 status byte (level 0..10 low nibble, 0x10 cable; on the cable 11 =
+ * full, 14/15 = error) in the DualSense's format (high nibble 0
+ * discharging, 1 charging, 2 full), as ds4k maps it */
+static u8 bat4(u8 b)
+{
+	u8 lv = b & 0xF;
+
+	return (b & 0x10) ? (lv == 11 ? 0x20 : 0x10) : lv;
+}
+
+/* output report 0x31 (BT) / 0x02 (USB): ds5k's send_output; DS4: 0x11 (BT,
+ * the first one switches it to report 0x11) / 0x05 (USB), as ds4k */
 static __attribute__((noinline)) void send_output(struct ctx *c, struct slot *s, u64 dev, int init)
 {
 	u8 out[OUT_LEN + 2] __attribute__((aligned(8)));
@@ -617,6 +669,33 @@ static __attribute__((noinline)) void send_output(struct ctx *c, struct slot *s,
 
 	for (i = 0; i < OUT_LEN + 2; i++)
 		b[i] = 0;
+	if (s->ds4) {
+		if (s->usb) {
+			o = b;
+			o[0] = 0x05;
+			m = o + 1;
+		} else {
+			o[0] = 0x11;
+			o[1] = 0xC4;                 /* HID data, CRC32, poll 4 ms */
+			m = o + 3;
+		}
+		m[0] = 0x01;                     /* motors */
+		m[3] = s->small ? RUMBLE_SMALL : 0;   /* right: small, fast */
+		m[4] = s->large;                 /* left: large, slow */
+		if (leds) {
+			rgb = lightbar_rgb4(s->port);
+			if (s->off) {                /* charge only: orange, ~2 s breathing */
+				u32 ph = (u32)(timebase() / (TB_PER_MS * 8)) & 255;
+				u32 v = (ph < 128 ? ph * 2 : (255 - ph) * 2) >> 2;
+				rgb = v << 16 | (v * 3 / 10) << 8;
+			}
+			m[0] |= 0x02;                /* lightbar */
+			m[5] = (u8)(rgb >> 16);
+			m[6] = (u8)(rgb >> 8);
+			m[7] = (u8)rgb;
+		}
+		goto send;
+	}
 	if (s->usb) {
 		o = b;
 		o[0] = 0x02;
@@ -648,9 +727,10 @@ static __attribute__((noinline)) void send_output(struct ctx *c, struct slot *s,
 			m[41] = 0x02;                /* light out (end pairing animation) */
 		}
 	}
+send:
 	if (s->usb) {
 		sync();
-		r = CALL5(NE_OPD_HID_SEND, S32(dev, DEV_ID), (u64)out, 48, 0, 0);
+		r = CALL5(NE_OPD_HID_SEND, S32(dev, DEV_ID), (u64)out, s->ds4 ? OUT_USB4 : OUT_USB, 0, 0);
 	} else {
 		b[0] = 0xA2;                     /* BT HID header: DATA | OUTPUT */
 		crc = ~crc32(0xFFFFFFFFU, b, OUT_LEN - 3);
@@ -715,9 +795,10 @@ long nex_report(u64 dev, u64 buf, u64 len, u64 flag)
 	u64 now;
 	int ext;
 
-	if (flag || !buf || len < 10 || !dev_ds(dev) || !(c = ctx_get(0)))
+	if (flag || !buf || len < 10 || !dev_pad(dev) || !(c = ctx_get(0)))
 		return pass(dev, buf, len, flag);
 	s = slot_of(c, dev);
+	s->ds4 = (u8)is_ds4(U16(dev, DEV_PID));
 	now = timebase();
 	if (B8(dev, DEV_RUMBLE)) {           /* ioctl 0xB stored a request */
 		B8(dev, DEV_RUMBLE) = 0;
@@ -737,11 +818,19 @@ long nex_report(u64 dev, u64 buf, u64 len, u64 flag)
 		}
 		if (!s->bdaddr)
 			s->bdaddr = cable_mac(S32(dev, DEV_ID));
-		s->battery = e[52];
-		s->l2 = e[4];
-		s->r2 = e[5];
-		s->gyro[0] = le16(e + 15); s->gyro[1] = le16(e + 17); s->gyro[2] = le16(e + 19);
-		s->acc[0] = le16(e + 21); s->acc[1] = le16(e + 23); s->acc[2] = le16(e + 25);
+		if (s->ds4) {                    /* DS4 USB report 0x01 */
+			s->battery = bat4(e[29]);
+			s->l2 = e[7];
+			s->r2 = e[8];
+			s->gyro[0] = le16(e + 12); s->gyro[1] = le16(e + 14); s->gyro[2] = le16(e + 16);
+			s->acc[0] = le16(e + 18); s->acc[1] = le16(e + 20); s->acc[2] = le16(e + 22);
+		} else {
+			s->battery = e[52];
+			s->l2 = e[4];
+			s->r2 = e[5];
+			s->gyro[0] = le16(e + 15); s->gyro[1] = le16(e + 17); s->gyro[2] = le16(e + 19);
+			s->acc[0] = le16(e + 21); s->acc[1] = le16(e + 23); s->acc[2] = le16(e + 25);
+		}
 	} else if (!s->bdaddr) {
 		s->bdaddr = bdaddr_of(S32(dev, DEV_ID));
 	}
@@ -759,7 +848,7 @@ long nex_report(u64 dev, u64 buf, u64 len, u64 flag)
 		 * pulses orange like a DualSense on a charger; the PS button
 		 * registers the pad (nex_wake), as ds5k/ds5p in the XMB */
 		if (B8(dev, DEV_UNREG)) {
-			int ps = B8(buf, 10) & 1, twin;
+			int ps = B8(buf, s->ds4 ? 7 : 10) & 1, twin;   /* PS button */
 			if (!s->off) {
 				s->off = 1;
 				s->port = 0;
@@ -882,6 +971,28 @@ long nex_rx(u64 conn, u64 dst, u64 plen, u64 drain)
 		}
 		return 0;
 	}
+	if (p[1] == 0x11 && n >= 1 + 78) {  /* DS4: report 0x11, data from +3 */
+		e = p + 4;
+		d[0] = 0x01;                     /* its first 9 bytes: report 0x01 */
+		for (k = 0; k < 9; k++)
+			d[1 + k] = e[k];
+		U16(plen, 0) = 10;
+		c = ctx_get(0);
+		if (c) {
+			if ((c->n_long++ & 1023) == 0)
+				nex_log(EV_LONG, (u32)n << 16 | 0x1100, bd);
+			bi = bd_of(c, bd, 1);
+			if (bi) {
+				bi->ext_tb = timebase();
+				bi->battery = bat4(e[29]);
+				bi->l2 = e[7];
+				bi->r2 = e[8];
+				bi->gyro[0] = le16(e + 12); bi->gyro[1] = le16(e + 14); bi->gyro[2] = le16(e + 16);
+				bi->acc[0] = le16(e + 18); bi->acc[1] = le16(e + 20); bi->acc[2] = le16(e + 22);
+			}
+		}
+		return 0;
+	}
 	if (n > 0x41)                        /* the original's largest */
 		n = 0x41;
 	for (k = 1; k < n; k++)
@@ -898,7 +1009,7 @@ long nex_ioctl(u64 dev, u64 cmd, u64 a, u64 b, u64 cc)
 	long r;
 	int i;
 
-	if (!dev_ds(dev))
+	if (!dev_pad(dev))
 		return CALL5(NE_OPD_IOCTL, dev, cmd, a, b, cc);
 	B8(dev, DEV_CAP68) = (u8)(B8(dev, DEV_CAP68) | 0x30);
 	B8(dev, DEV_CAP70) = (u8)(B8(dev, DEV_CAP70) | 0x0B);   /* pressure, motion, rumble */
@@ -965,7 +1076,7 @@ static __attribute__((noinline)) u64 usb_bdaddr(s32 id)
 		return 0;
 	for (i = 0; i < 8; i++) {
 		o = U64(tbl, 16 * i + 8);
-		if (!o || B8(o, 8) != 0 || !is_ds(U16(o, 0x12)))
+		if (!o || B8(o, 8) != 0 || !is_pad(U16(o, 0x12)))
 			continue;
 		if (U64(transport(S32(o, 0xC)), 0xC0) != U64(t, 0xC0))
 			continue;
@@ -990,7 +1101,7 @@ static __attribute__((noinline)) u64 cable_mac(s32 id)
 
 /* Replaces "bl FUN_CCF88" in FUN_10E9BC: registration of a HID gamepad with
  * the pad manager, which binds the port to the index (0x40 | index). As
- * ds5p: a USB DualSense whose BT twin is registered takes the twin's index
+ * ds5p/ds4p: a USB DualSense or DS4 whose BT twin is registered takes the twin's index
  * and handle, the twin's BT link drops (port kept, input over USB); one
  * without a twin charges only until the PS button. LDD lock held. */
 long nex_handover(u64 ldd, u64 type, s64 idx, u64 info, u64 dev)
@@ -1004,16 +1115,16 @@ long nex_handover(u64 ldd, u64 type, s64 idx, u64 info, u64 dev)
 
 	nex_prealloc();                      /* thread context, as the LDD's own allocations */
 	c = ctx_get(0);
-	if (c && dev && dev_ds(dev) && B8(dev, 0x20) == 1)
+	if (c && dev && dev_pad(dev) && B8(dev, 0x20) == 1)
 		mac = cable_mac(S32(dev, DEV_ID));
 	nex_log(EV_REG, (u32)(u8)u << 24 | (u32)(dev ? B8(dev, 0x20) : 0) << 16 |
-		(u32)(c && c->wake_dev == dev) << 8 | (u32)(dev && dev_ds(dev)), mac);
-	if (!c || !dev || !dev_ds(dev) || B8(dev, 0x20) != 1 || u < 0 || (u32)u >= n ||
+		(u32)(c && c->wake_dev == dev) << 8 | (u32)(dev && dev_pad(dev)), mac);
+	if (!c || !dev || !dev_pad(dev) || B8(dev, 0x20) != 1 || u < 0 || (u32)u >= n ||
 	    U64(act, 8 * u) != dev)
 		goto normal;
 	for (b = 0; mac && b < n; b++) {
 		t = U64(act, 8 * b);
-		if (!t || t == dev || !dev_ds(t) || B8(t, 0x20) != 2)
+		if (!t || t == dev || !dev_pad(t) || B8(t, 0x20) != 2)
 			continue;
 		tm = bdaddr_of(S32(t, DEV_ID));
 		why = B8(t, DEV_UNREG) ? 1 : !B8(t, 0x15) ? 2 : !U64(reg, 8 * b) ? 3 : tm != mac ? 4 : 0;
@@ -1102,7 +1213,7 @@ static long pad_extras(u64 dev, u64 buf, u64 size, long r)
 	u16 d1, d2;
 	int i;
 
-	if (r <= 0 || !buf || !dev_ds(dev) || !(c = ctx_get(0)))
+	if (r <= 0 || !buf || !dev_pad(dev) || !(c = ctx_get(0)))
 		return r;
 	for (i = 0; i < NSLOT; i++)
 		if (c->slot[i].dev == dev && c->slot[i].id == S32(dev, DEV_ID))

@@ -57,10 +57,12 @@ Items 4, 6, 8 and 9 are the ones that broke in December 2026. Never skip them.
 | Kernel BT record store `*(TOC 0x34CA20)` (name, SDP HID record) | `ds5p put_record`, VSH | HID connect `FUN_F1A6C`: no SDP record → "BT: no SDP Info", **no HID gamepad is created** (pad linked, no input) |
 | `ds45pad/ds5_paired.bin` (BT addresses of pads paired by cable) | plugin `paired_save` from `ds5p paired[]` | plugin → `ds5p known[]` at boot |
 | `ds45pad/ds4_paired.bin` (DS4s paired by cable, address \| PID << 48) | plugin `paired_save` from `ds4p paired[]` | plugin → `ds4p known[]` at boot |
+| `ds45pad/ds4_keys.bin` (24 B/pad: u64 addr \| PID << 48 + key) | plugin `netemu_save` on `ds4p n_pair` change (`key_mac`/`key`); `key_sync` (DS4 address from `ds4_paired.bin` or the file, connected, after ds5p's import); `netemu_import` (DS4 records of ds5pads.bin) | plugin `netemu_save` (PS2 emulator); plugin → `ds4p itag/ikey` at boot (registered once BT is up, as ds5p's ikey); never ds5p |
 | `ds45pad/ds5_keys.bin` (24 B/pad: u64 addr + key) | plugin `netemu_save` on `ds5p n_pair` change; `key_sync` (key of a *connected* pad in the kernel table, after ds5p's import); `netemu_import` (from ds5pads.bin) | plugin → `ds5p keyed/ikey`: all keys (v3.1.7; v3.1.6 passed only keys new from the emulator) |
 | `/dev_hdd0/tmp/ds5pads.bin` (8 × 0x218 emulator records: addr in LV2 key order, VID/PID r[8..9], key r+0x10, SDP) | plugin `netemu_save`; the emulator (`nex`) when the pad is paired by cable in a PS2 game | the PS2 emulator at game start; plugin `netemu_import` at boot |
 | VSH registry `/dev_flash2/etc/xRegistry.sys` `/setting/bt/controllerN/linkkey` (136 B, format unknown, **not** plain addr+key) | VSH | VSH key restore |
-| HID gamepad device (`**0x34BB60` +0x60/+0x68, vtable `0x356EA8`) | kernel attach, `ds5p` handover/charge-only/wake | VSH pad, games, `ds5k` |
+| HID gamepad device (`**0x34BB60` +0x60/+0x68, vtable `0x356EA8`) | kernel attach, `ds5p` handover/charge-only/wake; with ds4p: ds4p first (DS4), ds5p for the rest | VSH pad, games, `ds5k`, `ds4k` |
+| Handover call `0xDC04C` (`bl FUN_D4E9C` in FUN_DBF34) and LDD vtable `0x356E10`+0x60 (attach) | ds5p, then ds4p over ds5p's (`opd_hand_next`, `prev_attach`) | the kernel; ds5p's `wake` comes back through it (`ds5p wake_dev`, read by ds4p too) |
 | ds5k ctx = `*(0x356EA8+0x68) - 0x28` (without ds4k); with ds4k: ds4k ctx = `*(0x356EA8+0x68) - 0x38`, ds5k ctx = `*(ds4k ctx + 0x10)`; ds5p ctx = base + `DS5P_CTX_OFF` | payloads; the plugin writes `known/keyed/ikey` into the image before loading | plugin (`s_pctx` peeks), `tools/ds5trace.py` (follows ds4k) |
 | HID gamepad vtable slots `0x356EA8` +0x68/+0x50/+0x38/+0x40 | ds5k (over the kernel's), then ds4k (over ds5k's) | the kernel; ds5p at load finds ds5k **through +0x68**, so ds4k must load after ds5p |
 
@@ -146,7 +148,8 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
 
 - Size limits: ds5k code < `DS5K_CTX_OFF` (0x1A00). ds5p code ≤ `DS5P_TPL_OFF`
   (0x1B80; v3.1.7: ds5k 0x1990, ds5p 0x1B18, ds5p has no trace calls left). nex in
-  `0x4800..0x7E00` of the emulator text. `make` fails on overflow (good). GCC
+  `0x2D0000..0x2E0000` of the emulator text (v3.2.0; before: `0x4D20..0x7E00`,
+  248 bytes were left); tables, templates and patches A/B/E in `0x4800..0x7E00`. `make` fails on overflow (good). GCC
   duplicates call sites (e.g. timer calls in two branches): restructure to one
   call. **`-Os` crashes this GCC.** Removing `trace()` calls frees ~0x20 bytes each.
 - Changing `DS5K_CTX_OFF`, `DS5P_CTX_OFF` or the ctx structs needs a plugin
@@ -181,8 +184,9 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
   tunables, RX buffer flag (`rx_ok`; without it no switch to report 0x11) and
   trace (tags `n`, `p`). Formats from Linux hid-playstation: BT input 0x11 data
   at +3, USB 0x01 at +1, output BT 0x11 (hw_control 0xC4, CRC32 over A2 + 74
-  bytes), USB 0x05 (32 bytes). Not done for the DS4: USB pairing (features
-  0x12/0x13, ds5p is DualSense-only), PS2 emulator (nex has 248 bytes left).
+  bytes), USB 0x05 (32 bytes). Charge only on the cable (`DEV_UNREG`, set by
+  ds4p's handover or ioctl 6): orange pulse, PS button (USB byte 7 bit 0) →
+  ds5p's `wake` (generic). Code is close to `DS4K_CTX_OFF` (0x17A8 of 0x1800).
   The kernel's own DS4 v1 USB keepalive (output 0x14, FUN_D889C, +0x2A0) stays.
 - **ds4p (DS4 USB pairing, experimental, never run on a DS4):** loaded last,
   only if ds5p installed its pairing patches. It checks that the six sites
@@ -192,10 +196,19 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
   of every non-DS4 pad go to ds5p's thunks (targets read from the old words,
   `reg_next`/`repair_next`). **So the DualSense cable pairing runs through ds4p's
   thunks once ds4p is loaded: test DualSense pairing after any ds4p change.**
+  ds4p also takes over ds5p's handover call (`0xDC04C`, only if it branches
+  into ds5p's code) and ds5p's LDD attach OPD; non-DS4 pads go on to ds5p's
+  (`opd_hand_next`, `prev_attach`). **DualSense handover, charge only and wake
+  run through ds4p as well: test them after any ds4p change.** ds4p code is
+  0x1A18 of `DS4P_TPL_OFF` 0x1A80: helpers are `noinline` (GCC inlined the
+  import into the entry, +0x400). Keys: `key_mac` (| PID << 48) / `key` out
+  to the plugin at each USB pairing; `itag`/`ikey` in, registered once BT is
+  up through `ds4p_register` (as ds5p's import).
   Thunk registers: only the produced register, cr7, and r11/r12/ctr where they
   pass on (volatile and dead there: ds5p's own thunks call C code at those
   sites). DS4 keys never go into `ds5_keys.bin` (ds5p's import would register
-  them with the DualSense record); DS4 cable pairings live in `ds4_paired.bin`
+  them with the DualSense record; they live in `ds4_keys.bin`, for ds4p and
+  the PS2 emulator); DS4 cable pairings live in `ds4_paired.bin`
   only. The record header (flags 0x33, versions, timeout) is the DualSense's;
   the DS4's SDP record has the same HID attributes. `FUN_F87FC` wraps the
   stored 0x0206 element in `36 00 <low byte of its length>` (that is why the
@@ -270,9 +283,9 @@ all three projects' PITFALLS.md: change it in all three together.
   |---|---|---|---|---|
   | PS3-PS2NetEMU-MCSlots | `0x2E0000..0x2F0000` | `0x31753F0` | `0x40..0x5F` | none |
   | PS3-Headset-Output | `0x2F0000..0x2FF940` | `0x31753F8` | `0x60..0x6B` | `0x5ED58` (driver) |
-  | PS3-Dualsense | none in the tail | `0x3175400..0x3175478` (nex) | none | its own sites, never the ones above |
+  | PS3-Dualsense | `0x2D0000..0x2E0000` (nex, from v3.2.0; not a link) | `0x3175400..0x3175478` (nex) | none | its own sites, never the ones above |
 
-  A new link takes a free 64 KiB in `0x2A0000..0x2E0000`, a free .bss word,
+  A new link takes a free 64 KiB in `0x2A0000..0x2D0000`, a free .bss word,
   a free id range from `0x40` up, its own magic `XXNE` and an entry in
   `NAMES`. Shared hooks: menu vtable `0x949A78` +0x10/+0x30/+0x38 and the
   item text call `0x270CE4`.
@@ -338,7 +351,10 @@ all three projects' PITFALLS.md: change it in all three together.
 ## 8. History of user-visible breakage (most recent first)
 
 - v3.2.0 (2026-12-24): DualShock 4 support (ds4k, ds4p), experimental and blind:
-  the user has no DS4. Only the DualSense path was tested.
+  the user has no DS4. Only the DualSense path was tested. PS2 emulator: nex
+  moved to `0x2D0000` (DS4 code did not fit), DS4 template at `0x4E00`, patch
+  A/B and the pad table take the DS4; the release zip's `ps2_netemu/` needs
+  `ds4_bt_record.bin` next to `ds5_bt_record.bin` and `nex.bin`.
 
 - v3.1.8 (2026-12-23): battery fix (3.2) and PS2 PS menu "Assign Slots" released.
 - v3.1.10 (2026-12-24): PS2 emulator patches in any order (`netemu_chain.py`, PITFALLS 5a);

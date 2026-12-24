@@ -10,6 +10,16 @@
  *
  * The DualSense path stays ds5p's: the thunks give it the same answers, and
  * register / repair of every pad but the DS4 go on to ds5p's thunks.
+ *
+ * Cable handover, charge only and wake (as ds5p for the DualSense): ds4p
+ * takes over ds5p's handover call (FUN_DBF34) and its LDD attach hook; a DS4
+ * on USB is handled here, every other pad goes on to ds5p's. ds4k sees the
+ * PS button of a charging DS4 and calls ds5p's wake (generic), which comes
+ * back through the handover here (ds5p's wake_dev).
+ *
+ * Keys: the key of each USB pairing goes out to the plugin (key_mac, key),
+ * and the keys the plugin keeps (itag, ikey: paired in the PS2 emulator or
+ * by cable before) are registered as soon as BT is up, as ds5p does it.
  */
 #include "kcommon.h"
 
@@ -18,7 +28,7 @@ static inline struct ds4p_ctx *pctx_of(u64 base)
 	return (struct ds4p_ctx *)(base + DS4P_CTX_OFF);
 }
 
-static void mac_key(u64 mac, u8 *k)
+__attribute__((noinline)) static void mac_key(u64 mac, u8 *k)
 {
 	k[0] = 0;
 	k[1] = (u8)(mac >> 16); k[2] = (u8)(mac >> 8); k[3] = (u8)mac;
@@ -28,7 +38,7 @@ static void mac_key(u64 mac, u8 *k)
 
 /* Name, HID record and wake flag of a DS4 paired over USB, as ds5p's
  * put_record. tag: address | PID << 48 (0 = CUH-ZCT1). */
-static void put_record(u64 tag, u64 base)
+__attribute__((noinline)) static void put_record(u64 tag, u64 base)
 {
 	u64 mtx = U64(U64(DS5K_BTDB_MUTEX_PP, 0), 0);
 	u64 db = U64(DS5K_BTDB_P, 0);
@@ -49,7 +59,7 @@ static void put_record(u64 tag, u64 base)
 	CALL3(DS5K_OPD_BT_DEVINFO, mac, DS5K_BT_WAKE, 0);
 }
 
-static void list_put(u64 *l, u32 *n, u64 v, u64 mask)
+__attribute__((noinline)) static void list_put(u64 *l, u32 *n, u64 v, u64 mask)
 {
 	u32 i;
 
@@ -64,7 +74,7 @@ static void list_put(u64 *l, u32 *n, u64 v, u64 mask)
 
 /* Pairing manager, DS4 registered over USB (reg_thunk): link key as
  * FUN_FB66C stores it, record from the DS4 template. */
-long ds4p_register(u64 addr, u64 cod, u64 pid, u64 key, u64 base)
+__attribute__((noinline)) long ds4p_register(u64 addr, u64 cod, u64 pid, u64 key, u64 base)
 {
 	struct ds4p_ctx *c = pctx_of(base);
 	const u8 *a = (const u8 *)addr;
@@ -84,6 +94,9 @@ long ds4p_register(u64 addr, u64 cod, u64 pid, u64 key, u64 base)
 	CALL3(DS5K_OPD_UNLOCK, mtx, 0, 0);
 	if (r == 0) {
 		tag = mac | (u64)(u16)pid << 48;
+		for (nk = 0; nk < 16; nk++)
+			c->key[nk] = ((const u8 *)key)[nk];
+		c->key_mac = tag;            /* the plugin sees n_pair change */
 		put_record(tag, base);
 		for (nk = 0; nk < DS5P_KNOWN && c->keyed[nk]; nk++)
 			;
@@ -113,13 +126,27 @@ long ds4p_need_key(u64 obj, u64 base)
 	return 1;
 }
 
+/* link key table flags of a pad, 0 if it has no entry (as ds5p) */
+__attribute__((noinline)) static u32 bt_flags(u64 mac)
+{
+	u64 t = U64(DS5K_BTTAB_P, 0);
+	int i;
+
+	for (i = 0; i < 32; i++, t += 32)
+		if (U64(t, 0) == mac && *(volatile u32 *)(t + 8))
+			return *(volatile u32 *)(t + 8);
+	return 0;
+}
+
 /* timer: the records of the DS4s paired by cable before (the kernel keeps
- * only their link key across a reboot) go in as soon as the BT database is
- * up, and again IMPORT_SETTLE rounds later, as ds5p does it */
-void ds4p_import(u64 arg, u64 base)
+ * only their link key across a reboot) and the keys the plugin keeps go in
+ * as soon as the BT database is up, and again IMPORT_SETTLE rounds later, as
+ * ds5p does it. The key of a pad that is connected stays. */
+__attribute__((noinline)) void ds4p_import(u64 arg, u64 base)
 {
 	struct ds4p_ctx *c = pctx_of(base);
 	int ready = B8(U64(DS5K_BT_READY_P, 0), 0), first, i;
+	u64 a;
 
 	(void)arg;
 	if (!c->import_left)
@@ -129,18 +156,157 @@ void ds4p_import(u64 arg, u64 base)
 		c->import_left = IMPORT_SETTLE;
 	else if (--c->import_left)
 		goto again;
-	for (i = 0; ready && i < DS5P_KNOWN; i++)
+	for (i = 0; ready && i < DS5P_KNOWN; i++) {
 		if (c->known[i]) {
 			put_record(c->known[i], base);
 			c->n_fix++;
 		}
+		a = c->itag[i] & 0xFFFFFFFFFFFFULL;
+		if (!a || !(U64(c->ikey[i], 0) | U64(c->ikey[i], 8)) ||
+		    (bt_flags(a) & DS5K_BT_CONNECTED))
+			continue;
+		a <<= 16;                   /* 6 bytes, high first */
+		if (ds4p_register((u64)&a, 0x002508, c->itag[i] >> 48, (u64)c->ikey[i], base) == 0)
+			c->n_import++;
+	}
 	if (!first)
 		return;
 again:
 	CALL3(DS5K_OPD_TIMER, IMPORT_US, (u64)c->opd_import, 0);
 }
 
-static u32 branch(u64 from, u64 to, int link)
+/* ---- cable handover, charge only, wake (ds5p's, for the DS4) ---------- */
+
+static int is_ds4_pid(u16 pid)
+{
+	return pid == 0x05C4 || pid == 0x09CC;
+}
+
+static int is_ds4_dev(u64 dev)
+{
+	return U16(dev, 0x2A) == 0x054C && is_ds4_pid(U16(dev, 0x2C));
+}
+
+__attribute__((noinline)) static int on_usb(s32 id)
+{
+	u64 t = hid_transport(id), be;
+
+	return t && U64(t, 0xC0) && (be = U64(U64(t, 0xC0), 0x40)) && U64(be, 0) == DS5K_USB_BACKEND;
+}
+
+/* BT address of a DS4 on USB, as the pairing manager read it (feature
+ * 0x12); its HID id differs from the gamepad's, both share the transport */
+__attribute__((noinline)) static u64 usb_bdaddr(s32 id)
+{
+	u64 t = hid_transport(id), tbl = U64(DS5K_PM_TABLE_P, 0), o, mac = 0;
+	int i, k;
+
+	if (!t || !tbl)
+		return 0;
+	for (i = 0; i < 8; i++) {
+		o = U64(tbl, 16 * i + 8);
+		if (!o || B8(o, 8) != 0 || !is_ds4_pid(U16(o, 0x12)))
+			continue;
+		if (U64(hid_transport(S32(o, 0xC)), 0xC0) != U64(t, 0xC0))
+			continue;
+		for (k = 0; k < 6; k++)
+			mac = (mac << 8) | B8(o, 0x48 + k);
+		return mac;
+	}
+	return 0;
+}
+
+/* In place of ds5p's handover ("bl FUN_D4E9C" in FUN_DBF34, LDD lock held):
+ * a USB DS4 whose BT twin is registered takes the twin's index and handle,
+ * the twin's BT link drops; without a twin it charges only until the PS
+ * button. Every other pad: ds5p's handover. */
+long ds4p_handover(u64 ldd, u64 type, s64 idx, u64 info, u64 base)
+{
+	struct ds4p_ctx *c = pctx_of(base);
+	struct ds5p_ctx *p = (struct ds5p_ctx *)c->p5;
+	u64 act = U64(ldd, 0x68), pool = U64(ldd, 0x60), reg = U64(ldd, 0x70);
+	u32 n = *(volatile u32 *)(ldd + 0x40), b;
+	int u = (signed char)idx;
+	u64 dev = (u >= 0 && (u32)u < n) ? U64(act, 8 * u) : 0, t, mac;
+	volatile u32 *cnt;
+	u32 opens;
+
+	if (!dev || !is_ds4_dev(dev) || !on_usb(S32(dev, DEV_ID)))
+		return CALL4(c->opd_hand_next, ldd, type, (u64)idx, info);
+	mac = usb_bdaddr(S32(dev, DEV_ID));
+	for (b = 0; mac && b < n; b++) {
+		t = U64(act, 8 * b);
+		if (!t || t == dev || !is_ds4_dev(t) ||
+		    B8(t, 0x20) != 2 || B8(t, 0x54) || !B8(t, 0x15) || !U64(reg, 8 * b) ||
+		    resolve_bdaddr(S32(t, DEV_ID)) != mac)
+			continue;
+		U64(act, 8 * b) = dev;       /* pool[i] == act[i] (FUN_D4C3C) */
+		U64(act, 8 * u) = t;
+		U64(pool, 8 * b) = dev;
+		U64(pool, 8 * u) = t;
+		B8(dev, 0x14) = (u8)b;
+		B8(t, 0x14) = (u8)u;
+		B8(t, 0x15) = 0;             /* twin: no unregister on its detach */
+		B8(t, 0x54) = 1;
+		if ((opens = *(volatile u32 *)(t + 0x10)) != 0) {
+			CALL3(DS5K_OPD_HGM_OPEN, dev, 0, 0);
+			*(volatile u32 *)(dev + 0x10) = opens;
+			*(volatile u32 *)(t + 0x10) = 0;
+		}
+		cnt = (volatile u32 *)U64(DS5K_HGM_COUNT_P, 0);
+		if (*cnt)
+			(*cnt)--;                /* FUN_DBF34 counted the pad again */
+		sync();
+		CALL3(DS5K_OPD_BT_DROP, CALL3(DS5K_OPD_HID_REF, (u64)S32(t, DEV_ID), 0, 0), 1, 0);
+		c->n_takeover++;
+		return 0;
+	}
+	if (p->wake_dev != dev) {        /* no twin: charge only until the PS button */
+		B8(dev, DEV_UNREG) = 1;
+		cnt = (volatile u32 *)U64(DS5K_HGM_COUNT_P, 0);
+		if (*cnt)
+			(*cnt)--;
+		CALL3(DS5K_OPD_HGM_OPEN, dev, 0, 0);
+		return 0;
+	}
+	p->wake_dev = 0;
+	return CALL4(DS5K_OPD_HGM_REG, ldd, type, (u64)idx, info);
+}
+
+/* USB DS4: attach once the pairing manager knows its BT address, so the
+ * handover can find its BT twin (or after DEFER_ROUNDS), as ds5p */
+__attribute__((noinline)) static long usb_decide(struct ds4p_ctx *c, s32 id)
+{
+	if (!usb_bdaddr(id) && c->defer_left) {
+		c->defer_left--;
+		if (CALL3(DS5K_OPD_TIMER, DEFER_US, (u64)c->opd_defer, (u64)id) == 0)
+			return 0;
+	}
+	return CALL3(DS5K_OPD_ATTACH, c->attach_obj, (u64)id, 0);
+}
+
+/* HID gamepad LDD attach (class vtable +0x60), in place of ds5p's */
+long ds4p_attach(u64 ldd, s32 id, u64 base)
+{
+	struct ds4p_ctx *c = pctx_of(base);
+	u8 info[64] __attribute__((aligned(8)));
+
+	if (on_usb(id) && CALL3(DS5K_OPD_HID_INFO, (u64)id, (u64)info, 0) == 0 &&
+	    info[14] == 0x05 && info[15] == 0x4C &&
+	    is_ds4_pid((u16)(info[16] << 8 | info[17]))) {
+		c->attach_obj = ldd;
+		c->defer_left = DEFER_ROUNDS;
+		return usb_decide(c, id);
+	}
+	return CALL3(c->prev_attach, ldd, (u64)id, 0);
+}
+
+void ds4p_defer(s32 id, u64 base)
+{
+	usb_decide(pctx_of(base), id);
+}
+
+__attribute__((noinline)) static u32 branch(u64 from, u64 to, int link)
 {
 	s64 d = (s64)(to - from);
 
@@ -150,7 +316,7 @@ static u32 branch(u64 from, u64 to, int link)
 }
 
 /* target of the branch at site if it is one (link as given) into ds5p's code */
-static u64 into_ds5p(u64 site, int link, u64 p5)
+__attribute__((noinline)) static u64 into_ds5p(u64 site, int link, u64 p5)
 {
 	u32 w = *(volatile u32 *)site;
 	s64 d;
@@ -220,5 +386,22 @@ long ds4p_entry(u64 base, u64 *stubs)
 	c->pair_ok = 1;
 	c->import_left = IMPORT_ROUNDS;
 	ds4p_import(0, base);
+	/* handover and attach: only over ds5p's own hooks */
+	c->p5 = (u64)p;
+	{
+		u64 hn = into_ds5p(DS5K_HGM_REG_CALL, 1, p5);
+		u32 wh = branch(DS5K_HGM_REG_CALL, base + stubs[7], 1);
+		if (p->have_ds5k && hn && wh &&
+		    U64(DS5K_LDD_VTABLE, DS5K_LDD_VT_ATTACH) == (u64)p->opd_attach) {
+			set_opd(c->opd_hand_next, hn);
+			c->prev_attach = (u64)p->opd_attach;
+			set_opd(c->opd_attach, base + stubs[8]);
+			set_opd(c->opd_defer, base + stubs[9]);
+			sync();
+			patch32(DS5K_HGM_REG_CALL, wh);
+			U64(DS5K_LDD_VTABLE, DS5K_LDD_VT_ATTACH) = (u64)c->opd_attach;
+			c->have_hand = 1;
+		}
+	}
 	return 0;
 }

@@ -1,5 +1,5 @@
 # Builds ds5k.bin, ds5p.bin, ds4k.bin and ds4p.bin (raw, position independent LV2 kernel payloads)
-# and nex.bin (PS2 emulator hooks, linked at 0x4D20) with PSL1GHT.
+# and nex.bin (PS2 emulator hooks, linked at 0x2D0000) with PSL1GHT.
 PREFIX ?= $(PS3DEV)/ppu/bin/ppu-
 CC := $(PREFIX)gcc
 OBJCOPY := $(PREFIX)objcopy
@@ -24,7 +24,7 @@ ds4p.elf: ds4pstart.S ds4p.c ds5k.h kcommon.h payload.ld
 nex.elf: nexstart.S nex.c nex.ld
 	$(CC) $(CFLAGS) -T nex.ld -Wl,--no-dynamic-linker -o $@ nexstart.S nex.c
 
-# linked into the PS2 emulator by ps2_netemu/netemu_patch.py (raw code at 0x5000)
+# linked into the PS2 emulator by ps2_netemu/netemu_patch.py (raw code at 0x2D0000)
 nex.bin: nex.elf
 	$(OBJCOPY) -O binary -j .text $< $@
 

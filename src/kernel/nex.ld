@@ -11,7 +11,7 @@ NE_E2DC4 = 0xE2DC4;	/* FUN_E2D50: return (done) */
 NE_E2E34 = 0xE2E34;	/* FUN_E2D50: SET feature, new key */
 SECTIONS
 {
-	. = 0x4D20;		/* NEX_BASE, up to 0x7E00: free in ps2_netemu 4.84 (netemu_patch.py) */
+	. = 0x2D0000;		/* NEX_BASE, up to 0x2E0000: zero tail of ps2_netemu 4.84 (netemu_patch.py) */
 	.text : { *(.text.start) *(.text .text.*) }
 	.opd  : { *(.opd) }
 	.rodata : { *(.rodata .rodata.*) }

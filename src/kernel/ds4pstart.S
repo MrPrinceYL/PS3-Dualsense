@@ -31,6 +31,31 @@ import_stub:	/* timer: import(0, base) */
 	addi	4,4,_start-2b
 	b	ds4p_import
 
+hand_stub:	/* replaces ds5p's "bl handover_stub" at FUN_DBF34:
+		 * handover(ldd, type, idx, info, base) */
+	mflr	0
+	bl	2f
+2:	mflr	7
+	mtlr	0
+	addi	7,7,_start-2b
+	b	ds4p_handover
+
+attach_stub:	/* HID gamepad LDD attach: attach(ldd, hid_id, base) */
+	mflr	0
+	bl	2f
+2:	mflr	5
+	mtlr	0
+	addi	5,5,_start-2b
+	b	ds4p_attach
+
+defer_stub:	/* timer: defer(hid_id, base) */
+	mflr	0
+	bl	2f
+2:	mflr	4
+	mtlr	0
+	addi	4,4,_start-2b
+	b	ds4p_defer
+
 match_thunk:	/* FUN_E2EDC, VID 054C, r0 = PID: 1 for DualSense and DS4 */
 	li	3,1
 	cmplwi	7,0,0x0ce6
@@ -159,4 +184,5 @@ repair_thunk:	/* FUN_E4F6C, replaces "b 0xE5034" (already paired with this
 stub_table:	/* offsets from _start, read by ds4p_entry */
 	.quad import_stub-_start, match_thunk-_start, getid_thunk-_start
 	.quad setid_thunk-_start, done_thunk-_start, reg_thunk-_start
-	.quad repair_thunk-_start
+	.quad repair_thunk-_start, hand_stub-_start, attach_stub-_start
+	.quad defer_stub-_start

@@ -32,13 +32,17 @@ key_stub:	/* at 0xE2824 (bl memset(obj+0xA0, 0, 16)), r31 = obj */
 
 match_thunk:	/* FUN_E429C (pairing manager, USB attach; LV2 FUN_E3584 with
 		 * FUN_E2E84/FUN_E2EDC inlined) at 0xE4480 (li r9,-1: VID 054C,
-		 * PID not the Move's). r0 = PID. A DualSense is a pairing
+		 * PID not the Move's). r0 = PID. A DualSense or DS4 is a pairing
 		 * device (r11 = 0, r10 = 1 at 0xE437C, as FUN_E2EDC = 1), and
 		 * gets the flags FUN_E1C20 waits for: VSH gives them in the
 		 * XMB, there is none in the emulator. FUN_E429C saved LR. */
 	cmplwi	7,0,0x0ce6
 	beq	7,1f
 	cmplwi	7,0,0x0df2
+	beq	7,1f
+	cmplwi	7,0,0x05c4		/* DS4 */
+	beq	7,1f
+	cmplwi	7,0,0x09cc
 	beq	7,1f
 	li	9,-1
 	b	NE_E42FC
@@ -54,9 +58,15 @@ getid_thunk:	/* FUN_E2404 at 0xE2668 (li r0,4): r31 = pairing object */
 	beq	7,1f
 	cmplwi	7,0,0x0df2
 	beq	7,1f
+	cmplwi	7,0,0x05c4
+	beq	7,2f
+	cmplwi	7,0,0x09cc
+	beq	7,2f
 	li	0,4
 	blr
 1:	li	0,9
+	blr
+2:	li	0,0x12			/* DS4 */
 	blr
 setid_thunk:	/* FUN_E26C4 at 0xE27C8 (li r0,5): r31 = pairing object */
 	lhz	0,0x12(31)
@@ -64,16 +74,26 @@ setid_thunk:	/* FUN_E26C4 at 0xE27C8 (li r0,5): r31 = pairing object */
 	beq	7,1f
 	cmplwi	7,0,0x0df2
 	beq	7,1f
+	cmplwi	7,0,0x05c4
+	beq	7,2f
+	cmplwi	7,0,0x09cc
+	beq	7,2f
 	li	0,5
 	blr
 1:	li	0,0x0a
 	blr
+2:	li	0,0x13			/* DS4 */
+	blr
 done_thunk:	/* SET feature completion FUN_E2A24 (LV2 FUN_E4CE8 with the
 		 * done step inlined) at 0xE2C68 (mr r3,r30 before bl
-		 * FUN_E1C20): r30 object, r31 SET status. A DualSense that
+		 * FUN_E1C20): r30 object, r31 SET status. A DualSense or DS4 that
 		 * refused the key is not registered. */
 	lhz	0,0x12(30)
 	cmplwi	7,0,0x0ce6
+	beq	7,1f
+	cmplwi	7,0,0x05c4
+	beq	7,1f
+	cmplwi	7,0,0x09cc
 	beq	7,1f
 	cmplwi	7,0,0x0df2
 	bne	7,2f
@@ -82,13 +102,17 @@ done_thunk:	/* SET feature completion FUN_E2A24 (LV2 FUN_E4CE8 with the
 	b	NE_E2AE8		/* returns r31 */
 2:	mr	3,30
 	b	NE_E2C6C		/* bl FUN_E1C20 */
-pair_stub:	/* FUN_E1C20 at 0xE1D60, for "bl FUN_A4460" (r3 VID, r4 PID,
+pair_stub:	/* FUN_E1C20 at 0xE1D60, for "bl FUN_A4460" (DualSense, DS4; r3 VID, r4 PID,
 		 * r6 address, r9 key; more arguments on the caller's stack) */
 	clrldi	0,3,48
 	cmplwi	7,0,0x054c
 	bne	7,3f
 	clrldi	0,4,48
 	cmplwi	7,0,0x0ce6
+	beq	7,1f
+	cmplwi	7,0,0x05c4
+	beq	7,1f
+	cmplwi	7,0,0x09cc
 	beq	7,1f
 	cmplwi	7,0,0x0df2
 	bne	7,3f
@@ -101,6 +125,10 @@ repair_thunk:	/* FUN_E2D50 at 0xE2EB0, for "b 0xE2DC4" (paired with this
 		 * console already: done without SET). r29 = pairing object */
 	lhz	0,0x12(29)
 	cmplwi	7,0,0x0ce6
+	beq	7,1f
+	cmplwi	7,0,0x05c4
+	beq	7,1f
+	cmplwi	7,0,0x09cc
 	beq	7,1f
 	cmplwi	7,0,0x0df2
 	bne	7,3f

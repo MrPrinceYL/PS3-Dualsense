@@ -63,8 +63,12 @@ any combination and in any order. Each installer keeps the other patches,
 and each patch can be updated or removed on its own. The PS menu always
 shows "Headset Volume", "Assign Slots", "Controller Settings".
 
-This needs PS3-Dualsense v3.1.10, PS3-PS2NetEMU-MCSlots v1.1.0 and
-PS3-Headset-Output v1.1.0 or newer. With older versions:
+This needs PS3-Dualsense v3.1.10 or newer (v3.2.0 recommended),
+PS3-PS2NetEMU-MCSlots v1.1.0 and PS3-Headset-Output v1.1.0 or newer. With
+older versions:
+  PS3-Dualsense v3.1.10         works together with the others; update to
+                                v3.2.0, which fixes the player number of a
+                                controller connected during a PS2 game.
   PS3-Dualsense v3.1.9          its installer removes the other two patches:
                                 update it, or run their installers again
                                 after it.

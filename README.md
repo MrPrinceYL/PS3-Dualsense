@@ -41,8 +41,24 @@ DualSense, patched at run time by two small kernel payloads.
 | Other PS2 emulator patches ([PS3-PS2NetEMU-MCSlots](https://github.com/MrPrinceYL/PS3-PS2NetEMU-MCSlots), [PS3-Headset-Output](https://github.com/MrPrinceYL/PS3-Headset-Output)) | Work together with it, in any order of installation; each one can be updated or removed on its own |
 
 Supported: DualSense (`054c:0ce6`). The DualSense Edge (`054c:0df2`) gets the
-input, rumble and motion handling but not the USB pairing. DualShock 4 and
-other pads use the upstream virtual-pad modes.
+input, rumble and motion handling but not the USB pairing.
+
+**DualShock 4 (`054c:05c4`, `054c:09cc`), experimental, not tested on a DS4:**
+in the XMB and in PS3 games, over Bluetooth and USB, the `ds4k` payload adds
+what `ds5k` does for the DualSense: PS button, rumble, Sixaxis motion,
+pressure-style triggers, battery level, the full PS menu and a lightbar colour
+per port. Pair it in *Settings > Accessory Settings > Manage Bluetooth
+Devices* (hold Share + PS until the lightbar flashes); USB pairing by cable
+and PS2 games are not done for the DS4 yet. DualShock 3, DualShock 4 and
+DualSense can be mixed on any ports: each pad stays on the system's own
+driver and gets its own port.
+
+| Controller | XMB, PS3 games | PS2 games | Pair by cable |
+|---|---|---|---|
+| DualShock 3 | System driver (unchanged) | System driver (unchanged) | Yes (system) |
+| DualSense | Yes | Yes | Yes |
+| DualSense Edge | Yes | Yes | No |
+| DualShock 4 | Experimental | No | No |
 
 ---
 
@@ -77,8 +93,8 @@ such as FileZilla; user name and password are not needed.)
    `plugins` folder, create it (right-click > New > Folder).
 2. From the unpacked download, drag the folder `ps3_ready/plugins/ds45pad`
    into `plugins` on the PS3. You end up with `/dev_hdd0/plugins/ds45pad/`
-   holding `ds45pad_vsh.sprx`, `ds45pad.txt`, `ds5k.bin`, `ds5p.bin` and two
-   more files.
+   holding `ds45pad_vsh.sprx`, `ds45pad.txt`, `ds5k.bin`, `ds5p.bin`,
+   `ds4k.bin` and two more files.
 
 ### Step 4: load the plugin at boot
 
@@ -186,9 +202,10 @@ that switched the console on with its PS button.
 ## How it works
 
 The PS3 kernel (LV2) already has a generic HID gamepad driver
-(`HidGamepadMgr`) that takes the DualSense, but only with its 10-byte basic
-report: no PS button routing, no motion, no rumble, no pairing. The plugin
-loads two position-independent payloads into the kernel through Cobra:
+(`HidGamepadMgr`) that takes the DualSense and the DualShock 4, but only with
+their 10-byte basic report: no PS button routing, no motion, no rumble, no
+pairing. The plugin loads three position-independent payloads into the kernel
+through Cobra:
 
 - **`ds5k`**: hooks the driver's report, both read (game and system) and
   ioctl entries. Switches the
@@ -202,6 +219,9 @@ loads two position-independent payloads into the kernel through Cobra:
   BT-to-USB handover (the USB pad takes the BT pad's registration handle, as
   the kernel's DS3 driver does, so the port stays), and charge-only mode with
   wake on the PS button.
+- **`ds4k`** (experimental): the same as `ds5k` for the DualShock 4, on top
+  of `ds5k`'s hooks: full report `0x11` over Bluetooth, report `0x01` over
+  USB, output `0x11` / `0x05` for rumble and lightbar.
 
 **PS2 games** run in a separate emulator (`ps2_netemu`) with its own copy of
 the HID and Bluetooth stack, where neither the plugin nor the payloads run.

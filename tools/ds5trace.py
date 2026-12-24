@@ -12,14 +12,18 @@ NTRACE = 32
 TAGS = {'A': 'attach (a=usb, b=hid id, v=ldd)', 'R': 'register (a=idx, b=ret)',
         'H': 'handover (a=usb idx, b=bt idx)', 'C': 'charge only (a=idx)',
         'N': 'new conn (a=conn 1 usb 2 bt, b=unreg<<8|idx)', 'P': 'PS flag (a)',
-        'I': 'first ioctl (a=cmd, b=ret)'}
+        'I': 'first ioctl (a=cmd, b=ret)',
+        'n': 'DS4 new conn (as N)', 'p': 'DS4 PS flag (a)'}
 
 
 def q(a):
     return int.from_bytes(W.peek(a, 8), 'big')
 
 
-k = q(0x8000000000356EA8 + 0x68) - 0x28
+opd = q(0x8000000000356EA8 + 0x68)
+k = opd - 0x28                       # ds5k ctx: its report OPD is in the vtable
+if q(opd - 0x38) == 0x4453344B484F4F4B:  # unless ds4k sits on top ("DS4KHOOK")
+    k = q(opd - 0x38 + 0x10)         # ds4k ctx -> k = ds5k ctx
 raw = W.peek(k + TR_OFF, 8 + 16 * NTRACE)
 n = struct.unpack('>I', raw[:4])[0]
 print('ctx', hex(k), 'events', n)

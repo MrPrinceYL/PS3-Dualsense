@@ -277,6 +277,20 @@ void native_load_kernel(void)
 	ds45_boot_mark_hex("ds5p_known", (uint32_t)s_nknown);
 	if (is_kptr(residence) && lv2_peek(residence + DS5P_CTX_OFF) == DS5P_MAGIC)
 		s_pctx = residence + DS5P_CTX_OFF;
+
+	/* third payload: the DualShock 4 on top of ds5k's hooks. Last: ds5p
+	 * finds ds5k through the vtable, which then holds ds4k's hooks. */
+	if (!s_kps)
+		return;
+	n = ds45_read_file(DS45_DS4K_FILE, (char *)img, sizeof img);
+	if (n != (int)sizeof img) {
+		ds45_boot_mark("ds4k_no_file");
+		return;
+	}
+	r = run_payload(img, sizeof img, &residence);
+	ds45_boot_mark_hex("ds4k_ret", (uint32_t)r);
+	ds45_boot_mark(lv2_peek(DS5K_VTABLE + DS5K_VT_REPORT) == residence + DS4K_CTX_OFF +
+	               offsetof(struct ds4k_ctx, opd_report) ? "ds4k_hooked" : "ds4k_not_hooked");
 }
 
 /* Pads ds5p paired by cable this boot go into DS45_PAIRED_FILE (newest last,

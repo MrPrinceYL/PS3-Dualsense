@@ -60,7 +60,8 @@ Items 4, 6, 8 and 9 are the ones that broke in December 2026. Never skip them.
 | `/dev_hdd0/tmp/ds5pads.bin` (8 × 0x218 emulator records: addr in LV2 key order, VID/PID r[8..9], key r+0x10, SDP) | plugin `netemu_save`; the emulator (`nex`) when the pad is paired by cable in a PS2 game | the PS2 emulator at game start; plugin `netemu_import` at boot |
 | VSH registry `/dev_flash2/etc/xRegistry.sys` `/setting/bt/controllerN/linkkey` (136 B, format unknown, **not** plain addr+key) | VSH | VSH key restore |
 | HID gamepad device (`**0x34BB60` +0x60/+0x68, vtable `0x356EA8`) | kernel attach, `ds5p` handover/charge-only/wake | VSH pad, games, `ds5k` |
-| ds5k ctx = `*(0x356EA8+0x68) - 0x28`; ds5p ctx = base + `DS5P_CTX_OFF` | payloads; the plugin writes `known/keyed/ikey` into the image before loading | plugin (`s_pctx` peeks), tools |
+| ds5k ctx = `*(0x356EA8+0x68) - 0x28` (without ds4k); with ds4k: ds4k ctx = `*(0x356EA8+0x68) - 0x38`, ds5k ctx = `*(ds4k ctx + 0x10)`; ds5p ctx = base + `DS5P_CTX_OFF` | payloads; the plugin writes `known/keyed/ikey` into the image before loading | plugin (`s_pctx` peeks), `tools/ds5trace.py` (follows ds4k) |
+| HID gamepad vtable slots `0x356EA8` +0x68/+0x50/+0x38/+0x40 | ds5k (over the kernel's), then ds4k (over ds5k's) | the kernel; ds5p at load finds ds5k **through +0x68**, so ds4k must load after ds5p |
 
 **`ds5p keyed[]` has two meanings, one after the other** (this is what broke
 attempt 3): until the end of `ds5p_import` it is the plugin's key list (input).
@@ -170,6 +171,18 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
   interrupt-channel `li ...,0x41` sites. Patching 10 sites (control channel too) overflowed:
   `FUN_A97C4` ignores the buffer size. The old `wip/netemu-ne5` branch is dead because of this.
 - A buffer requested late (at BT setup) while BT RX already runs → overflow of the old buffer.
+- **ds4k (DualShock 4, experimental, never run on a DS4):** third payload,
+  loaded by the plugin after ds5p (ds5p finds ds5k's ctx through the vtable;
+  ds4k first would make ds5p skip its attach hook). It chains: non-DS4 devices
+  go to ds5k's OPDs unchanged, so the DualSense path is untouched (ds5k.bin,
+  ds5p.bin, nex.bin byte-identical to v3.1.10). DS4 reports also go through
+  ds5k, which passes them to the kernel (`is_ds` false). It uses ds5k's
+  tunables, RX buffer flag (`rx_ok`; without it no switch to report 0x11) and
+  trace (tags `n`, `p`). Formats from Linux hid-playstation: BT input 0x11 data
+  at +3, USB 0x01 at +1, output BT 0x11 (hw_control 0xC4, CRC32 over A2 + 74
+  bytes), USB 0x05 (32 bytes). Not done for the DS4: USB pairing (features
+  0x12/0x13, ds5p is DualSense-only), PS2 emulator (nex has 248 bytes left).
+  The kernel's own DS4 v1 USB keepalive (output 0x14, FUN_D889C, +0x2A0) stays.
 - Link key over USB: send 23 bytes, not 27 (the last 4 were garbage, the pad
   took them as a checksum and rejected the key, the PS3 stored it anyway).
 
@@ -306,6 +319,9 @@ all three projects' PITFALLS.md: change it in all three together.
   first state is never logged: log it explicitly when it matters).
 
 ## 8. History of user-visible breakage (most recent first)
+
+- v3.2.0 (2026-12-24): DualShock 4 support (ds4k), experimental and blind: the
+  user has no DS4. Only the DualSense path was tested (unchanged).
 
 - v3.1.8 (2026-12-23): battery fix (3.2) and PS2 PS menu "Assign Slots" released.
 - v3.1.10 (2026-12-24): PS2 emulator patches in any order (`netemu_chain.py`, PITFALLS 5a);

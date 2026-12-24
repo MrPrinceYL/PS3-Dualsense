@@ -215,6 +215,26 @@ struct ds5p_ctx {
 	u32 import_left;    /* timer rounds left until BT is up (then IMPORT_SETTLE) */
 };
 
+/* ds4k: third payload, the DualShock 4 (054C:05C4, 09CC) on the same vtable
+ * slots. Loaded after ds5p; it takes over the slots ds5k installed and
+ * passes every other device to them. Tunables (enable, divisors, signs,
+ * rumble, receive buffer) and the trace are ds5k's. */
+#define DS4K_CTX_OFF   0x1800   /* code must stay below this */
+#define DS4K_MAGIC     0x4453344B484F4F4BULL /* "DS4KHOOK" */
+#define DS4_OUT_USB    32       /* output report 0x05: id + 10 common + 21 */
+
+struct ds4k_ctx {
+	u64 magic;
+	u64 base;
+	u64 k;              /* ds5k's context */
+	u64 prev_report, prev_read, prev_ioctl, prev_read40;  /* ds5k's OPDs */
+	u64 opd_report[3], opd_read[3], opd_ioctl[3], opd_read40[3];
+	u32 n_report, n_conv, n_send, n_read;
+	s32 last_send_ret;
+	u32 pad0;
+	struct ds5k_slot slot[DS5K_SLOTS];
+};
+
 #define DS5K_EN_EXT     1   /* switch to extended reports, translate them */
 #define DS5K_EN_RUMBLE  2
 #define DS5K_EN_MOTION  4

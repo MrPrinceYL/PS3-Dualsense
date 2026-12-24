@@ -27,6 +27,7 @@ in Pad-Daten übersetzt, und dort ansetzen.
 | P4 | **Koppeln per USB-Kabel** wie beim DS3 (Kabel rein → gekoppelt), Port bleibt beim Einstecken | **erledigt** (`ds5p`: Kopplung, BT nach Neustart, Wecken per PS-Taste, Übergabe BT → USB auf demselben Port; Vibration und Bewegung per Kabel; am Kabel ausgeschaltet bzw. eingesteckt nur Laden mit orange pulsierender Lichtleiste, PS-Taste verbindet) |
 | P5 | **Lightbar / Player-LEDs** wie die DS3-LEDs; **PS-Menü (PS-Taste halten)** mit allen DS3-Optionen, Akkustand | **erledigt** (LEDs, Lightbar, Akku per ioctl 4 im DS3-Format, Menü-Flag `0x800` wie beim Move) |
 | P7 | **PS2-Emulator** (`ps2_netemu`): Bluetooth, PS-Taste, USB | **erledigt** (`ps2_netemu/`, Installation per Doppelklick; seit v3.1.5 1:1 wie in der XMB: Koppeln, Kabel-Übergabe, Nur-Laden, Vibration, LEDs, Akku, Bewegung, Druck) |
+| P8 | **DualShock 4** in XMB und PS3-Spielen, gemischt mit DS3 und DualSense | **experimentell** (`ds4k`, v3.2.0; ohne DS4 gebaut, nur der DualSense ist getestet). Offen: Koppeln per Kabel (Feature-Reports 0x12/0x13), PS2-Emulator (in `nex` sind nur noch 248 Bytes frei, braucht einen eigenen Bereich) |
 | P6 | **Aufräumen:** alten LDD-Pfad entfernen, Konfiguration vereinfachen, README, Release | offen |
 
 ## P1: Vorgehen

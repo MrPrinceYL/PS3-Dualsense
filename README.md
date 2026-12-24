@@ -167,16 +167,10 @@ patches, [PS3-Dualsense](https://github.com/MrPrinceYL/PS3-Dualsense)
 (headset), work in any combination and in any order. Each installer keeps
 the other patches, and each patch can be updated or removed on its own. The
 PS menu always shows "Headset Volume", "Assign Slots", "Controller Settings".
-This needs PS3-Dualsense v3.1.10 or newer (v3.2.0 recommended),
-PS3-PS2NetEMU-MCSlots v1.1.0 and PS3-Headset-Output v1.1.0 or newer. With
-older versions:
-
-| Installed | What to do |
-|---|---|
-| PS3-Dualsense v3.1.10 | works together with the others; update to v3.2.0, which fixes the player number of a controller connected during a PS2 game |
-| PS3-Dualsense v3.1.9 | its installer removes the other two patches: update it, or run their installers again after it |
-| PS3-Dualsense v3.1.8 or older | contains its own "Assign Slots": the other installers refuse, update PS3-Dualsense first |
-| PS3-PS2NetEMU-MCSlots or PS3-Headset-Output v1.0.0 | keeps working; just update it |
+Use the latest release of each patch: they are kept compatible with each
+other. If an installer refuses, or another patch is gone after installing,
+one of them is an old release from before the patches could be combined:
+update it to its latest release and run its installer again.
 
 > [!NOTE]
 > scetool and the PS3 keys may not be redistributed, so they are not in the

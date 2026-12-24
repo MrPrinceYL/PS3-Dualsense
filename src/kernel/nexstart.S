@@ -128,22 +128,3 @@ boot_stub:
 	lwz	7,0x3c8(1)
 	.long	0		/* b 0xBBB94 */
 
-/* PS menu "Assign Slots" (nex.c, end): in .vtext at NEXVMC_BASE (nex.ld,
- * netemu_patch.py), entry table read by the patcher. */
-	.section .vtext.start,"ax"
-	.globl _vstart
-_vstart:
-	.quad	venter_stub, vcross_stub, vcircle_stub, vtext_thunk
-venter_stub:	/* page 1 enter (vtable 0x949A78+0x10, own OPD) */
-	b	nvm_enter
-vcross_stub:	/* page 1 confirm (+0x30, own OPD) */
-	b	nvm_cross
-vcircle_stub:	/* page 1 back (+0x38, own OPD) */
-	b	nvm_circle
-vtext_thunk:	/* FUN_270C24 at 0x270CE4, for "bl FUN_27E538" (item text):
-		 * r3 = text object, r0 = item id << 2 (lwzx index, still live) */
-	cmplwi	7,0,0x40 << 2		/* ID_FIRST */
-	bge	7,1f
-	b	NE_27E538
-1:	srwi	4,0,2
-	b	nvm_text

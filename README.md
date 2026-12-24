@@ -38,7 +38,6 @@ DualSense, patched at run time by two small kernel payloads.
 | Rumble, Sixaxis motion, pressure-style triggers | Yes |
 | Player number on the controller | Player LEDs plus a lightbar colour per port (port 1 = blue) |
 | PS2 emulator (`ps2_netemu`, PS2 games): Bluetooth, PS button, USB | Yes, after a one-click patch of the emulator (below): same behaviour as in the XMB (pairing, cable handover, charge-only, rumble, LEDs, battery, motion, pressure) |
-| PS2 emulator PS menu: Assign Slots (swap memory cards during the game) | Yes, after the same patch: "Assign Slots" lists the PS2 memory cards from the XMB |
 
 Supported: DualSense (`054c:0ce6`). The DualSense Edge (`054c:0df2`) gets the
 input, rumble and motion handling but not the USB pairing. DualShock 4 and
@@ -111,9 +110,13 @@ PS2 games run in the PS3's built-in PS2 emulator, where the plugin is not
 active. A small installer adds the DualSense to the emulator on your PS3;
 afterwards it behaves there exactly as in the XMB (Bluetooth, PS button,
 pairing and charging over the cable, rumble, LEDs, battery level, motion).
-The PS menu of a PS2 game also gets **Assign Slots**: pick slot 1 or 2, then
-one of your PS2 memory cards (`/dev_hdd0/savedata/vmc/*.VM2`) or *Remove*.
-The swap lasts until the game ends; the XMB keeps its own assignment.
+Two separate projects add more to the PS2 emulator and work together with
+this patch: [PS3-PS2NetEMU-MCSlots](https://github.com/MrPrinceYL/PS3-PS2NetEMU-MCSlots)
+(**Assign Slots** in the PS menu: swap memory cards during the game) and
+[PS3-Headset-Output](https://github.com/MrPrinceYL/PS3-Headset-Output) (game
+sound in a USB headset). Install this patch first: its installer starts from
+the original emulator and removes theirs, so run their installers again
+afterwards.
 
 1. Install [Python 3](https://www.python.org/downloads/) on the PC (free).
    In the first installer window, tick **"Add python.exe to PATH"**, then
@@ -191,10 +194,6 @@ translation, rumble, LEDs, battery answer, pairing, cable handover and
 charge-only mode. It also adds the DualSense to the emulator's pad table as a
 DS3, so its PS menu asks for the battery level. The pairing is shared: a
 controller paired in the XMB works in PS2 games and the other way round.
-The PS menu entry "Assign Slots" is extra code in an unused area of the
-emulator; it swaps cards with the emulator's own (unused) swap function, which
-saves the old card first. The plugin writes the list of memory cards to
-`/dev_hdd0/tmp/ds5vmc.bin`, because the emulator cannot list a folder.
 
 Details and kernel offsets: [`docs/ROADMAP.md`](docs/ROADMAP.md) (German) and
 the comments in [`src/kernel/`](src/kernel/).

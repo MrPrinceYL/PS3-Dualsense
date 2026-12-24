@@ -32,10 +32,6 @@
 #define DS45_PAIRED_FILE  DS45_DIR "/ds5_paired.bin"  /* BT addresses paired by cable */
 #define DS45_KEYS_FILE    DS45_DIR "/ds5_keys.bin"    /* their link keys (PS2 emulator) */
 #define DS45_NETEMU_FILE  "/dev_hdd0/tmp/ds5pads.bin"   /* for the PS2 emulator (/tmp/ds5pads.bin there) */
-#define DS45_VMC_DIR      "/dev_hdd0/savedata/vmc"     /* internal PS2 memory cards <name>.VM2 */
-#define DS45_VMC_FILE     "/dev_hdd0/tmp/ds5vmc.bin"   /* their names, for the PS2 emulator's PS menu (nex.c) */
-#define DS45_VMC_MAX      16                           /* nex.c NVMC */
-#define DS45_VMC_NAME     64                           /* nex.c VMC_NAME, with the 0 */
 
 /* ------------------------------------------------------------------------ */
 /* libpad constants                                                          */

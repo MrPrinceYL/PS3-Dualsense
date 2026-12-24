@@ -1,6 +1,5 @@
 # Builds ds5k.bin and ds5p.bin (raw, position independent LV2 kernel payloads)
-# and nex.bin (PS2 emulator hooks, linked at 0x4D20) plus nexvmc.bin (PS menu,
-# at 0x290100) with PSL1GHT.
+# and nex.bin (PS2 emulator hooks, linked at 0x4D20) with PSL1GHT.
 PREFIX ?= $(PS3DEV)/ppu/bin/ppu-
 CC := $(PREFIX)gcc
 OBJCOPY := $(PREFIX)objcopy
@@ -22,7 +21,6 @@ nex.elf: nexstart.S nex.c nex.ld
 # linked into the PS2 emulator by ps2_netemu/netemu_patch.py (raw code at 0x5000)
 nex.bin: nex.elf
 	$(OBJCOPY) -O binary -j .text $< $@
-	$(OBJCOPY) -O binary -j .vtext $< nexvmc.bin
 
 ds5k.bin: ds5k.elf mkpad.py
 	$(OBJCOPY) -O binary -j .text $< $@.code
@@ -39,4 +37,4 @@ check: ds5k.elf ds5p.elf nex.elf
 	@echo "payload check OK"
 
 clean:
-	rm -f nex.elf nex.bin nexvmc.bin ds5k.elf ds5k.bin ds5k.bin.code ds5p.elf ds5p.bin ds5p.bin.code
+	rm -f nex.elf nex.bin ds5k.elf ds5k.bin ds5k.bin.code ds5p.elf ds5p.bin ds5p.bin.code

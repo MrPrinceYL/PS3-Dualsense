@@ -265,6 +265,10 @@ verbinden würde. Ohne das ist keine nahtlose Übergabe baubar.
 
 ### „Steckplätze zuordnen“ im PS-Menü des PS2-Emulators
 
+> Seit 2026-12-24 eigenes Projekt PS3-PS2NetEMU-MCSlots (`E:\PS3-PS2NetEMU-MCSlots`),
+> ohne Funktionsänderung herausgelöst; Patch M und `ds5vmc.bin` sind hier entfernt.
+> Der Abschnitt bleibt als Befund-Archiv.
+
 Die Texte sind im Emulator vorhanden (String-ID 20 „Assign Slots“, 22–26,
 60; Tabelle bei Dateioffset `0x722106`, 61 Einträge × 12 Sprachen), der
 Eintrag wird im Menü nicht angezeigt. Noch offen: wo die Menüliste gebaut wird

@@ -79,7 +79,6 @@ static int is_sony_pad(uint64_t ids)
 
 static void paired_save(void);
 static void netemu_save(void);
-static void vmc_save(void);
 static int s_kps;                      /* ds5k sets the PS flag in the kernel */
 
 void native_poll(void)
@@ -90,10 +89,8 @@ void native_poll(void)
 	uint64_t mgr, arr;
 	int i;
 
-	if ((++s_tick & 255) == 0) {              /* a few seconds */
+	if ((++s_tick & 255) == 0)                /* a few seconds */
 		paired_save();
-		vmc_save();
-	}
 	netemu_save();                            /* a new link key at once: a reboot
 	                                             right after pairing must not lose it */
 	if (s_kps)                                /* also without VSH (PS2 emulator) */
@@ -322,47 +319,6 @@ static void paired_save(void)
 	}
 }
 
-
-/* Internal PS2 memory cards for "Assign Slots" in the PS2 emulator's PS menu
- * (nex.c): the emulator cannot list a directory, so their names (<name>.VM2
- * without ".VM2", sorted, DS45_VMC_MAX x DS45_VMC_NAME bytes, zero padded)
- * go into DS45_VMC_FILE, written again when the list changes. FUN_12ABC4
- * appends ".VM2" itself: other spellings could not be loaded. */
-static char s_vmc[DS45_VMC_MAX][DS45_VMC_NAME], s_vmc_new[DS45_VMC_MAX][DS45_VMC_NAME];
-
-static void vmc_save(void)
-{
-	static int s_written;
-	CellFsDirent e;
-	uint64_t nread, written;
-	int fd, n = 0, i, len;
-
-	memset(s_vmc_new, 0, sizeof s_vmc_new);
-	if (cellFsOpendir(DS45_VMC_DIR, &fd) == CELL_FS_SUCCEEDED) {
-		while (cellFsReaddir(fd, &e, &nread) == CELL_FS_SUCCEEDED && nread) {
-			len = e.d_namlen;
-			if (n == DS45_VMC_MAX || len < 5 || len - 4 >= DS45_VMC_NAME ||
-			    strcmp(e.d_name + len - 4, ".VM2"))
-				continue;
-			e.d_name[len - 4] = 0;
-			for (i = n++; i > 0 && strcmp(s_vmc_new[i - 1], e.d_name) > 0; i--)
-				memcpy(s_vmc_new[i], s_vmc_new[i - 1], DS45_VMC_NAME);
-			memset(s_vmc_new[i], 0, DS45_VMC_NAME);
-			memcpy(s_vmc_new[i], e.d_name, (size_t)(len - 4));
-		}
-		cellFsClosedir(fd);
-	}
-	if (s_written && !memcmp(s_vmc_new, s_vmc, sizeof s_vmc))
-		return;
-	if (cellFsOpen(DS45_VMC_FILE, CELL_FS_O_WRONLY | CELL_FS_O_CREAT |
-	               CELL_FS_O_TRUNC, &fd, NULL, 0) != CELL_FS_SUCCEEDED)
-		return;
-	cellFsWrite(fd, s_vmc_new, sizeof s_vmc_new, &written);
-	cellFsClose(fd);
-	memcpy(s_vmc, s_vmc_new, sizeof s_vmc);
-	s_written = 1;
-	ds45_boot_mark_hex("vmc_list", (uint32_t)n);
-}
 
 static uint8_t s_keys[DS5P_KNOWN * KEY_REC];      /* DS45_KEYS_FILE */
 static int     s_nkeys = -1;

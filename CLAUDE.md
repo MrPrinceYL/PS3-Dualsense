@@ -86,6 +86,10 @@ is only included for old SDKs. `tests/` is stale (references removed symbols).
   timer-based logic there. Log: `/dev_hdd0/tmp/ds5ne.log`, never delete it
   (the emulator cannot create it), read with `tools/ds5ne_log.py <IP>`.
 - The old `wip/netemu-ne5` branch (larger BT RX buffer) is obsolete: it broke BT.
+- "Assign Slots" and the USB headset are separate projects
+  (`E:\PS3-PS2NetEMU-MCSlots`, `E:\PS3-Headset-Output`) that patch the same
+  emulator on top of this patch: never use their space or hooks (PITFALLS,
+  PS2 emulator section). This project stays controllers only.
 - `tools/fnmatch.py <lv2 addr>` finds the netemu copy of an LV2 function.
 
 ## Reverse engineering (LV2 4.84 CEX)

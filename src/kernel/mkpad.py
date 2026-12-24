@@ -11,7 +11,7 @@ if len(code) > ctx_off:
 img = bytearray(code.ljust(total, b'\0'))
 if len(sys.argv) > 5:
     off, tpl = val(sys.argv[4]), open(sys.argv[5], 'rb').read()
-    assert len(tpl) == 0x26E and tpl[2:6] == bytes.fromhex('054c0ce6'), 'bad record template'
+    assert len(tpl) == 0x26E and tpl[2:6] in (bytes.fromhex('054c0ce6'), bytes.fromhex('054c05c4')), 'bad record template'
     img[off:off + len(tpl)] = tpl
 open(sys.argv[2], 'wb').write(img)
 print(f'{sys.argv[2]}: code {len(code):#x}, total {total:#x} bytes')

@@ -58,6 +58,20 @@
 #define DS5P_NFIX      36       /* offsetof(struct ds5p_ctx, n_fix), for pstart.S */
 #define DS5P_TPL_SIZE  0x26E
 #define DS5P_KNOWN     8        /* USB-paired DualSense addresses kept across boots */
+
+/* ds4p: fourth payload, USB pairing of the DualShock 4 (feature 0x12 GET,
+ * 0x13 SET: the DualSense's / Move's layout and length). Loaded after ds4k,
+ * only over ds5p's pairing patches: it takes over the six pairing-manager
+ * sites ds5p branched to its thunks, does the same for the DualSense and the
+ * DS4, and passes register and repair of every other pad on to ds5p. Its own
+ * record template (ds4_bt_record.bin); paired pads are kept apart from the
+ * DualSense's (ds4_paired.bin, address | PID << 48). */
+#define DS4P_TPL_OFF   0x1A80   /* code must stay below this */
+#define DS4P_CTX_OFF   0x1CF0
+#define DS4P_MAGIC     0x4453345041495250ULL /* "DS4PAIRP" */
+#define DS4P_REGNEXT   0x100    /* offsetof(struct ds4p_ctx, reg_next), for ds4pstart.S */
+#define DS4P_REPNEXT   0x108    /* offsetof(struct ds4p_ctx, repair_next) */
+
 #define DS5P_NAME_OFF  0x10     /* name inside the record template */
 #define DS5P_MAGIC     0x445335504149524BULL /* "DS5PAIRK" */
 
@@ -233,6 +247,23 @@ struct ds4k_ctx {
 	s32 last_send_ret;
 	u32 pad0;
 	struct ds5k_slot slot[DS5K_SLOTS];
+};
+
+struct ds4p_ctx {
+	u64 magic;
+	u64 base;
+	u32 pair_ok;        /* patches installed over ds5p's */
+	u32 n_pair;         /* DS4 USB pairings registered */
+	s32 last_pair_ret;
+	u32 n_fix;          /* DS4 BT records put back */
+	u64 known[DS5P_KNOWN];   /* in: DS4s paired by cable (address | PID << 48) */
+	u64 paired[DS5P_KNOWN];  /* out: paired this boot, same format */
+	u32 n_paired;
+	u32 import_left;    /* timer rounds left until BT is up (then IMPORT_SETTLE) */
+	u64 keyed[DS5P_KNOWN];   /* addresses paired by cable this boot */
+	u64 opd_import[3];
+	u64 reg_next;       /* ds5p's register thunk */
+	u64 repair_next;    /* ds5p's repair thunk */
 };
 
 #define DS5K_EN_EXT     1   /* switch to extended reports, translate them */

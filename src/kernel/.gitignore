@@ -2,3 +2,4 @@ ds5k.elf
 ds5k.bin.code
 ds5p.elf
 ds5p.bin.code
+*.bin.code

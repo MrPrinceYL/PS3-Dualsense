@@ -56,6 +56,7 @@ Items 4, 6, 8 and 9 are the ones that broke in December 2026. Never skip them.
 | Kernel BT link key table: `*(TOC 0x34D3E8)` = `0x40D910`, 32 × 32 bytes `{u64 addr; u32 flags; u8 key[16]; pad}`. Flags: `0x8000` key set, `0x4000` wake (standby filter, FUN_11215C), `0x1000` connected, `0x400`, `0x200`, low 7 bits = class (8 = gamepad) | VSH key restore after boot; kernel SSP pairing when a pad connects without a key (**silent new key!**); `ds5p_register` (USB pairing, emulator keys) via `FUN_F0708` → `FUN_1107F8` → `FUN_1104D8`; `put_record` sets `0x4008` | link key request handler (`FUN_10AA98`, ~`0x10B7BC`): key with `0x8000` → reply, else negative reply → the pad pairs again; connection accept `FUN_10A970` |
 | Kernel BT record store `*(TOC 0x34CA20)` (name, SDP HID record) | `ds5p put_record`, VSH | HID connect `FUN_F1A6C`: no SDP record → "BT: no SDP Info", **no HID gamepad is created** (pad linked, no input) |
 | `ds45pad/ds5_paired.bin` (BT addresses of pads paired by cable) | plugin `paired_save` from `ds5p paired[]` | plugin → `ds5p known[]` at boot |
+| `ds45pad/ds4_paired.bin` (DS4s paired by cable, address \| PID << 48) | plugin `paired_save` from `ds4p paired[]` | plugin → `ds4p known[]` at boot |
 | `ds45pad/ds5_keys.bin` (24 B/pad: u64 addr + key) | plugin `netemu_save` on `ds5p n_pair` change; `key_sync` (key of a *connected* pad in the kernel table, after ds5p's import); `netemu_import` (from ds5pads.bin) | plugin → `ds5p keyed/ikey`: all keys (v3.1.7; v3.1.6 passed only keys new from the emulator) |
 | `/dev_hdd0/tmp/ds5pads.bin` (8 × 0x218 emulator records: addr in LV2 key order, VID/PID r[8..9], key r+0x10, SDP) | plugin `netemu_save`; the emulator (`nex`) when the pad is paired by cable in a PS2 game | the PS2 emulator at game start; plugin `netemu_import` at boot |
 | VSH registry `/dev_flash2/etc/xRegistry.sys` `/setting/bt/controllerN/linkkey` (136 B, format unknown, **not** plain addr+key) | VSH | VSH key restore |
@@ -183,6 +184,22 @@ Fix in v3.1.7 (tested on the whole checklist, 2026-12-23):
   bytes), USB 0x05 (32 bytes). Not done for the DS4: USB pairing (features
   0x12/0x13, ds5p is DualSense-only), PS2 emulator (nex has 248 bytes left).
   The kernel's own DS4 v1 USB keepalive (output 0x14, FUN_D889C, +0x2A0) stays.
+- **ds4p (DS4 USB pairing, experimental, never run on a DS4):** loaded last,
+  only if ds5p installed its pairing patches. It checks that the six sites
+  (MATCH_B, GETID, SETID, DONE, REGISTER, PAIRED) branch into ds5p's code and
+  replaces them: match/getid/setid/done answer for the DualSense exactly as
+  ds5p's thunks (0x09/0x0A, refused key → not registered), register and repair
+  of every non-DS4 pad go to ds5p's thunks (targets read from the old words,
+  `reg_next`/`repair_next`). **So the DualSense cable pairing runs through ds4p's
+  thunks once ds4p is loaded: test DualSense pairing after any ds4p change.**
+  Thunk registers: only the produced register, cr7, and r11/r12/ctr where they
+  pass on (volatile and dead there: ds5p's own thunks call C code at those
+  sites). DS4 keys never go into `ds5_keys.bin` (ds5p's import would register
+  them with the DualSense record); DS4 cable pairings live in `ds4_paired.bin`
+  only. The record header (flags 0x33, versions, timeout) is the DualSense's;
+  the DS4's SDP record has the same HID attributes. `FUN_F87FC` wraps the
+  stored 0x0206 element in `36 00 <low byte of its length>` (that is why the
+  DualSense template starts with `36 00 45`).
 - Link key over USB: send 23 bytes, not 27 (the last 4 were garbage, the pad
   took them as a checksum and rejected the key, the PS3 stored it anyway).
 
@@ -320,8 +337,8 @@ all three projects' PITFALLS.md: change it in all three together.
 
 ## 8. History of user-visible breakage (most recent first)
 
-- v3.2.0 (2026-12-24): DualShock 4 support (ds4k), experimental and blind: the
-  user has no DS4. Only the DualSense path was tested (unchanged).
+- v3.2.0 (2026-12-24): DualShock 4 support (ds4k, ds4p), experimental and blind:
+  the user has no DS4. Only the DualSense path was tested.
 
 - v3.1.8 (2026-12-23): battery fix (3.2) and PS2 PS menu "Assign Slots" released.
 - v3.1.10 (2026-12-24): PS2 emulator patches in any order (`netemu_chain.py`, PITFALLS 5a);

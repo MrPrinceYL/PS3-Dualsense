@@ -30,6 +30,8 @@
 #define DS45_KERNEL_FILE  DS45_DIR "/ds5k.bin"
 #define DS45_PAIR_FILE    DS45_DIR "/ds5p.bin"
 #define DS45_DS4K_FILE    DS45_DIR "/ds4k.bin"
+#define DS45_DS4P_FILE    DS45_DIR "/ds4p.bin"
+#define DS45_DS4_PAIRED_FILE DS45_DIR "/ds4_paired.bin" /* DS4s paired by cable (addr | PID << 48) */
 #define DS45_PAIRED_FILE  DS45_DIR "/ds5_paired.bin"  /* BT addresses paired by cable */
 #define DS45_KEYS_FILE    DS45_DIR "/ds5_keys.bin"    /* their link keys (PS2 emulator) */
 #define DS45_NETEMU_FILE  "/dev_hdd0/tmp/ds5pads.bin"   /* for the PS2 emulator (/tmp/ds5pads.bin there) */

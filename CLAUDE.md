@@ -62,8 +62,13 @@ wsl.exe -d Ubuntu -u root -- bash -lc "export PS3DEV=/usr/local/ps3dev; cd /mnt/
 Same for `ds5p.bin` (USB pairing, attach hook, cable handover, charge-only and
 wake; needs ds5k). Each payload is 8 KB, code must stay below its ctx offset
 (ds5p: below the template, ds4k: below `DS4K_CTX_OFF`) (`-Os` crashes this GCC).
-`ds4k.bin` (DualShock 4, experimental, untested on a DS4) loads last, on top
-of ds5k's vtable hooks, and passes every other device on to ds5k. Upload to
+`ds4k.bin` (DualShock 4, experimental, untested on a DS4) loads after ds5p, on
+top of ds5k's vtable hooks, and passes every other device on to ds5k. `ds4p.bin`
+(DS4 USB pairing) loads last, over ds5p's six pairing-manager branches: it
+answers for the DualSense as ds5p did and passes register/repair of non-DS4
+pads on to ds5p's thunks. Template `ds4_bt_record.bin` from
+`tools/mk_ds4_record.py`. DS4s paired by cable: `ds45pad/ds4_paired.bin`
+(address | PID << 48, user data). Upload to
 `/dev_hdd0/plugins/ds45pad/`; loaded once per boot (reboot to reload). Live stats:
 ds5k ctx = `*(0x356EA8+0x68) - 0x28` without ds4k; with ds4k that is ds4k's
 report OPD: ds4k ctx = `*(0x356EA8+0x68) - 0x38`, ds5k ctx = `*(ds4k ctx + 0x10)`, ds5p ctx = its base + `DS5P_CTX_OFF` (layout in

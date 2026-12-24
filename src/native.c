@@ -210,6 +210,29 @@ static uint8_t  s_tpl[DS5P_TPL_SIZE];  /* BT HID record of the DualSense (ds5p.b
 static int      s_nknown;
 static uint64_t s_pctx;                /* ds5p context in LV2, 0 = none */
 
+/* A list of pads paired by cable: the payload's paired[] / n_paired this
+ * boot go into the file (newest last, the oldest drops out when it is full).
+ * ds5p: DualSense addresses (DS45_PAIRED_FILE); ds4p: DS4 address | PID << 48
+ * (DS45_DS4_PAIRED_FILE), the same address counts once. */
+struct plist {
+	uint64_t ctx;              /* payload ctx in LV2, 0 = none */
+	size_t   off_n, off_paired;
+	uint64_t *known;
+	int      *n;
+	const char *file, *mark;
+	uint32_t seen;
+};
+
+static struct plist s_p5 = { 0, offsetof(struct ds5p_ctx, n_paired),
+                             offsetof(struct ds5p_ctx, paired), s_known, &s_nknown,
+                             DS45_PAIRED_FILE, "ds5p_saved", 0 };
+static uint64_t s_known4[DS5P_KNOWN];  /* DS45_DS4_PAIRED_FILE */
+static int      s_nknown4;
+static struct plist s_p4 = { 0, offsetof(struct ds4p_ctx, n_paired),
+                             offsetof(struct ds4p_ctx, paired), s_known4, &s_nknown4,
+                             DS45_DS4_PAIRED_FILE, "ds4p_saved", 0 };
+
+
 void native_load_kernel(void)
 {
 	static uint8_t img[DS5K_BIN_SIZE] __attribute__((aligned(16)));
@@ -289,48 +312,76 @@ void native_load_kernel(void)
 	}
 	r = run_payload(img, sizeof img, &residence);
 	ds45_boot_mark_hex("ds4k_ret", (uint32_t)r);
-	ds45_boot_mark(lv2_peek(DS5K_VTABLE + DS5K_VT_REPORT) == residence + DS4K_CTX_OFF +
-	               offsetof(struct ds4k_ctx, opd_report) ? "ds4k_hooked" : "ds4k_not_hooked");
-}
+	if (lv2_peek(DS5K_VTABLE + DS5K_VT_REPORT) != residence + DS4K_CTX_OFF +
+	    offsetof(struct ds4k_ctx, opd_report)) {
+		ds45_boot_mark("ds4k_not_hooked");
+		return;
+	}
+	ds45_boot_mark("ds4k_hooked");
 
-/* Pads ds5p paired by cable this boot go into DS45_PAIRED_FILE (newest last,
- * the oldest drops out when it is full). */
-static void paired_save(void)
-{
-	static uint32_t s_seen;
-	uint64_t mac;
-	uint32_t n;
-	int i, k, fd;
-	uint64_t written;
-
+	/* fourth: USB pairing of the DS4, over ds5p's pairing patches */
 	if (!s_pctx)
 		return;
-	n = (uint32_t)(lv2_peek(s_pctx + offsetof(struct ds5p_ctx, n_paired)) >> 32);
-	if (n > DS5P_KNOWN || n == s_seen)
+	n = ds45_read_file(DS45_DS4P_FILE, (char *)img, sizeof img);
+	if (n != (int)sizeof img) {
+		ds45_boot_mark("ds4p_no_file");
 		return;
-	for (; s_seen < n; s_seen++) {
-		mac = lv2_peek(s_pctx + offsetof(struct ds5p_ctx, paired) + 8 * s_seen);
-		for (i = 0; i < s_nknown && s_known[i] != mac; i++)
+	}
+	n = ds45_read_file(DS45_DS4_PAIRED_FILE, (char *)s_known4, sizeof s_known4);
+	s_nknown4 = n > 0 ? n / 8 : 0;
+	memcpy(img + DS4P_CTX_OFF + offsetof(struct ds4p_ctx, known), s_known4, sizeof s_known4);
+	r = run_payload(img, sizeof img, &residence);
+	ds45_boot_mark_hex("ds4p_ret", (uint32_t)r);
+	if (is_kptr(residence) && lv2_peek(residence + DS4P_CTX_OFF) == DS4P_MAGIC &&
+	    (uint32_t)(lv2_peek(residence + DS4P_CTX_OFF + offsetof(struct ds4p_ctx, pair_ok)) >> 32)) {
+		s_p4.ctx = residence + DS4P_CTX_OFF;
+		ds45_boot_mark_hex("ds4p_known", (uint32_t)s_nknown4);
+	} else
+		ds45_boot_mark("ds4p_not_installed");
+}
+
+static void plist_save(struct plist *l)
+{
+	const uint64_t A = 0x0000FFFFFFFFFFFFULL;
+	uint64_t mac, written;
+	uint32_t n;
+	int i, k, fd;
+
+	if (!l->ctx)
+		return;
+	n = (uint32_t)(lv2_peek(l->ctx + l->off_n) >> 32);
+	if (n > DS5P_KNOWN || n == l->seen)
+		return;
+	for (; l->seen < n; l->seen++) {
+		mac = lv2_peek(l->ctx + l->off_paired + 8 * l->seen);
+		for (i = 0; i < *l->n && (l->known[i] & A) != (mac & A); i++)
 			;
-		if (i < s_nknown) {                     /* known: make it the newest */
-			for (k = i; k + 1 < s_nknown; k++)
-				s_known[k] = s_known[k + 1];
-			s_known[s_nknown - 1] = mac;
+		if (i < *l->n) {                        /* known: make it the newest */
+			for (k = i; k + 1 < *l->n; k++)
+				l->known[k] = l->known[k + 1];
+			l->known[*l->n - 1] = mac;
 			continue;
 		}
-		if (s_nknown == DS5P_KNOWN) {
+		if (*l->n == DS5P_KNOWN) {
 			for (k = 0; k + 1 < DS5P_KNOWN; k++)
-				s_known[k] = s_known[k + 1];
-			s_nknown--;
+				l->known[k] = l->known[k + 1];
+			(*l->n)--;
 		}
-		s_known[s_nknown++] = mac;
+		l->known[(*l->n)++] = mac;
 	}
-	if (cellFsOpen(DS45_PAIRED_FILE, CELL_FS_O_WRONLY | CELL_FS_O_CREAT |
+	if (cellFsOpen(l->file, CELL_FS_O_WRONLY | CELL_FS_O_CREAT |
 	               CELL_FS_O_TRUNC, &fd, NULL, 0) == CELL_FS_SUCCEEDED) {
-		cellFsWrite(fd, s_known, (uint64_t)s_nknown * 8, &written);
+		cellFsWrite(fd, l->known, (uint64_t)*l->n * 8, &written);
 		cellFsClose(fd);
-		ds45_boot_mark_hex("ds5p_saved", (uint32_t)s_nknown);
+		ds45_boot_mark_hex(l->mark, (uint32_t)*l->n);
 	}
+}
+
+static void paired_save(void)
+{
+	s_p5.ctx = s_pctx;
+	plist_save(&s_p5);
+	plist_save(&s_p4);
 }
 
 

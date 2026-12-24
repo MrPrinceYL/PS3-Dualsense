@@ -47,9 +47,11 @@ input, rumble and motion handling but not the USB pairing.
 in the XMB and in PS3 games, over Bluetooth and USB, the `ds4k` payload adds
 what `ds5k` does for the DualSense: PS button, rumble, Sixaxis motion,
 pressure-style triggers, battery level, the full PS menu and a lightbar colour
-per port. Pair it in *Settings > Accessory Settings > Manage Bluetooth
-Devices* (hold Share + PS until the lightbar flashes); USB pairing by cable
-and PS2 games are not done for the DS4 yet. DualShock 3, DualShock 4 and
+per port. Pair it by plugging in the USB cable (`ds4p`, like a DS3) or in
+*Settings > Accessory Settings > Manage Bluetooth Devices* (hold Share + PS
+until the lightbar flashes). Not done for the DS4 yet: PS2 games, the cable
+handover (a DS4 plugged in while connected over Bluetooth shows up as a
+second pad) and charge-only mode. DualShock 3, DualShock 4 and
 DualSense can be mixed on any ports: each pad stays on the system's own
 driver and gets its own port.
 
@@ -58,7 +60,7 @@ driver and gets its own port.
 | DualShock 3 | System driver (unchanged) | System driver (unchanged) | Yes (system) |
 | DualSense | Yes | Yes | Yes |
 | DualSense Edge | Yes | Yes | No |
-| DualShock 4 | Experimental | No | No |
+| DualShock 4 | Experimental | No | Experimental |
 
 ---
 
@@ -94,7 +96,7 @@ such as FileZilla; user name and password are not needed.)
 2. From the unpacked download, drag the folder `ps3_ready/plugins/ds45pad`
    into `plugins` on the PS3. You end up with `/dev_hdd0/plugins/ds45pad/`
    holding `ds45pad_vsh.sprx`, `ds45pad.txt`, `ds5k.bin`, `ds5p.bin`,
-   `ds4k.bin` and two more files.
+   `ds4k.bin`, `ds4p.bin` and two more files.
 
 ### Step 4: load the plugin at boot
 
@@ -205,7 +207,7 @@ The PS3 kernel (LV2) already has a generic HID gamepad driver
 (`HidGamepadMgr`) that takes the DualSense and the DualShock 4, but only with
 their 10-byte basic report: no PS button routing, no motion, no rumble, no
 pairing. The plugin loads three position-independent payloads into the kernel
-through Cobra:
+through Cobra (four with the DualShock 4 ones):
 
 - **`ds5k`**: hooks the driver's report, both read (game and system) and
   ioctl entries. Switches the
@@ -222,6 +224,9 @@ through Cobra:
 - **`ds4k`** (experimental): the same as `ds5k` for the DualShock 4, on top
   of `ds5k`'s hooks: full report `0x11` over Bluetooth, report `0x01` over
   USB, output `0x11` / `0x05` for rumble and lightbar.
+- **`ds4p`** (experimental): USB pairing of the DualShock 4 through the same
+  pairing manager (features `0x12` / `0x13`), with the DS4's own Bluetooth
+  HID record (from its SDP record as documented on psdevwiki).
 
 **PS2 games** run in a separate emulator (`ps2_netemu`) with its own copy of
 the HID and Bluetooth stack, where neither the plugin nor the payloads run.

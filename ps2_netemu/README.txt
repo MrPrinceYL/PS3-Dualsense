@@ -13,8 +13,9 @@ that patch the same emulator (see TOGETHER WITH OTHER PS2 EMULATOR PATCHES).
 
 The installer takes the emulator from your PS3, backs it up there, patches
 it, signs it again, checks the result and puts it back. Nothing else on the
-PS3 is changed. Supported: 4.84 Rebug REX (CEX) with Cobra. On any other
-firmware it stops without changing anything.
+PS3 is changed. Supported: Cobra firmwares from
+4.84 to 4.93 CEX (tested on a PS3: 4.84 Rebug REX; on a PC: the emulator of
+Evilnat 4.93). On any other firmware it stops without changing anything.
 
 
 REQUIREMENTS
@@ -30,7 +31,7 @@ Not included, downloaded automatically on the first run:
   scetool and the PS3 keys are needed to sign the emulator but may not be
   redistributed with this project. The installer downloads them once from
   aldostools' public GitHub repositories (scetool.exe and zlib1.dll from
-  webMAN-MOD, the key files from Mamba) into the "scetool" folder next to
+  webMAN-MOD, the key files from webMAN-MOD and Mamba) into the "scetool" folder next to
   it, and checks every file against a fixed hash.
 
 
@@ -75,7 +76,7 @@ TROUBLESHOOTING
                               installer again.
 "no FTP connection"           PS3 off, not in the XMB, wrong IP address or
                               webMAN MOD not running.
-"not the original 4.84 Rebug REX emulator"
+"not an unpatched emulator of a Cobra firmware 4.84 to 4.93 CEX"
                               Other firmware: not supported, nothing changed.
 DualSense does not connect    Plug it in once by USB (XMB or PS2 game),
 in the PS2 game               unplug it, press PS.
@@ -85,5 +86,5 @@ LINUX / MACOS
 -------------
 python3 make_ps2_netemu.py --ps3 <IP of the PS3> --scetool <path to scetool>
 (scetool built from https://github.com/naehrwert/scetool, the key files from
-https://github.com/aldostools/Mamba/tree/master/PS2_EMU/ps2emu_stage1_file/data
+https://github.com/aldostools/webMAN-MOD/tree/master/data
 in a "data" folder next to it)

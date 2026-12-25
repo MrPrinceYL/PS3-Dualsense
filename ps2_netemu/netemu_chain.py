@@ -5,9 +5,12 @@ installed, updated and removed in any order.
 This file is the same in all three repositories (CHAIN_VERSION below). Change
 it only together in all three, and keep it able to read every older link.
 
-The emulator: ps2_netemu of 4.84 CEX, decrypted (checked by its program
-headers). The patches change the file before it is signed; nothing is
-patched at run time.
+The emulator: ps2_netemu as Cobra changes it, decrypted (checked by its
+program headers). Sony's code in it is the same from 4.84 to 4.93 CEX. The
+patches change the file before it is signed; nothing is patched at run time.
+Rebug 4.84 REX ships it with a longer text segment, whose zero tail the
+patches use. Other Cobra firmwares keep Sony's size: Elf() gives them the
+same tail first (extend_text), after which both are handled alike.
 
 A link is one patch that hooks the PS menu. Its code (a "blob") sits at a
 64 KiB boundary in the zero tail of the text segment (ZERO_TAIL..TAIL_END,
@@ -48,6 +51,12 @@ PHDRS = bytes.fromhex(                # program headers of the 4.84 CEX ps2_nete
     '000000000044e930000000000001000000000001000000060000000000761000'
     '0000000000821000000000000082100000000000002ffa000000000002954478'
     '0000000000010000')
+# the same emulator with Sony's text size (every other Cobra firmware)
+TEXT_END, TEXT_GROW = 0x28F940, 0x70000
+PHDRS_SHORT = bytearray(PHDRS)
+for _o, _v in ((0x20, TEXT_END), (0x28, TEXT_END), (0x40, 0x2A0000), (0x78, 0x6F1000)):
+    PHDRS_SHORT[_o:_o + 8] = struct.pack('>Q', _v)
+PHDRS_SHORT = bytes(PHDRS_SHORT)
 ZERO_TAIL, TAIL_END = 0x2900AC, 0x2FF940  # zero tail of the text segment
 LINK_ALIGN = 0x10000
 MENU_VT = ((0x949A78 + 0x10, 0x747188),   # main menu page: enter (FUN_277A04)
@@ -80,14 +89,37 @@ def branch_target(at, w, link):
     return at + (d - 0x4000000 if d & 0x2000000 else d)
 
 
+def extend_text(b, phoff):
+    """PHDRS_SHORT -> PHDRS: the text segment grows by TEXT_GROW zero bytes
+    into the unused addresses before the data (0x28F940..0x300000), what
+    follows it in the file moves back. The section table follows too."""
+    end = TEXT_OFF + TEXT_END                     # file offsets
+    data = struct.unpack('>Q', PHDRS_SHORT[0x40:0x48])[0]
+    shoff = struct.unpack('>Q', b[0x28:0x30])[0]
+    size, count = struct.unpack('>HH', b[0x3A:0x3E])
+    check(b[end:data] == bytes(data - end) and size == 64 and
+          data <= shoff and shoff + 64 * count <= len(b), 'broken ps2_netemu.elf')
+    for o in range(shoff, shoff + 64 * count, 64):
+        va, off, n = struct.unpack('>QQQ', b[o + 0x10:o + 0x28])
+        if off >= data:
+            b[o + 0x18:o + 0x20] = struct.pack('>Q', off + TEXT_GROW)
+        elif off + n == end:
+            b[o + 0x20:o + 0x28] = struct.pack('>Q', n + TEXT_GROW)
+    b[0x28:0x30] = struct.pack('>Q', shoff + TEXT_GROW)
+    b[phoff:phoff + len(PHDRS)] = PHDRS
+    b[data:data] = bytes(TEXT_GROW)
+
+
 class Elf:
     def __init__(self, data):
         self.b = bytearray(data)
         check(self.b[:4] == b'\x7fELF' and len(self.b) > TEXT_OFF + TAIL_END,
               'not a decrypted ps2_netemu.elf')
         phoff = struct.unpack('>Q', self.b[0x20:0x28])[0]
+        if self.b[phoff:phoff + len(PHDRS)] == PHDRS_SHORT:
+            extend_text(self.b, phoff)
         check(self.b[phoff:phoff + len(PHDRS)] == PHDRS,
-              'not the ps2_netemu of 4.84 CEX (other layout)')
+              'not the ps2_netemu of a Cobra firmware 4.84 to 4.93 CEX (other layout)')
 
     def r32(self, va):
         return struct.unpack('>I', self.b[TEXT_OFF + va:TEXT_OFF + va + 4])[0]

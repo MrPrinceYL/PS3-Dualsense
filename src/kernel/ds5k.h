@@ -116,7 +116,7 @@
 #define IMPORT_SETTLE        40                /* then 2 s for VSH to restore its keys */
 #define PULSE_GAP_MS         40                /* lightbar steps while charging only */
 #define DS5K_OPD_PM_FLAGS    DS5K_K(0x31AD70)  /* FUN_E59BC(vid, pid, f1, f2) */
-#define DS5K_OPD_LOCK        DS5K_K(0x512410)  /* FUN_135CC(mutex, 0) */
+#define DS5K_OPD_LOCK        DS5K_K(0x304CC0)  /* FUN_135CC(mutex, 0): the kernel's own OPD, not a copy in Cobra */
 #define DS5K_OPD_UNLOCK      DS5K_K(0x306160)  /* FUN_1D298(mutex) */
 #define DS5K_OPD_BT_KEY      DS5K_K(0x31BF70)  /* FUN_F0708(keys, &addr, cod, key) */
 #define DS5K_OPD_BT_NAME     DS5K_K(0x31CFA8)  /* FUN_F8DB0(db, &addr, name, cod) */

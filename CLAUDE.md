@@ -93,7 +93,7 @@ is only included for old SDKs. `tests/` is stale (references removed symbols).
 - `src/kernel/nex.c` (+ `nexstart.S`, `nex.ld`) is the in-emulator port of
   ds5k/ds5p (and ds4k/ds4p for the DS4); build with `make nex.bin check` (WSL,
   as ds5k). Tables, templates and patches A/B/E in free text space
-  `0x4800..0x7E00`; nex at `0x2D0000..0x2E0000` in the zero tail (its own
+  `0x4820..0x7E00` (Cobra's code before it ends at `0x4807` in Evilnat 4.93); nex at `0x2D0000..0x2E0000` in the zero tail (its own
   64 KiB, not a chain link; see `netemu_patch.py` and the PITFALLS chain table).
   Emulator timers are stubs (`FUN_B8D90..B8DC8` return 0, never fire): no
   timer-based logic there. Log: `/dev_hdd0/tmp/ds5ne.log`, never delete it
@@ -117,6 +117,10 @@ is only included for old SDKs. `tests/` is stale (references removed symbols).
 - Reuse `E:\PS3-Wifi`: `tools/lv2xref.py` (strings, TOC refs, callers),
   `tools/wm_peek.py` (live LV2 peek via webMAN), `ghidra/decomp.sh <hexoff…>`
   (headless Ghidra → `ghidra/out/c/<off>.c`), dump `re/lv2_484CEX.bin`.
+- 4.93 CEX is the same kernel but for the version number: all addresses in
+  `ds5k.h` checked against the firmware file. Never use addresses above
+  `0x491BC0`: Cobra's memory, different in every Cobra version (its OPD copies
+  sat at `0x5122C0..0x512430`).
 - TOC `0x34FBB0` (same as 4.93). Kernel offsets below are from base
   `0x8000000000000000`.
 - HID → pad translation is in the kernel `HidGamepadMgr` (`0xD62F8`–`0xE1044`),

@@ -9,7 +9,7 @@ Needs webMAN MOD on the PS3 (FTP server and /dev_blind). scetool and the
 PS3 keys cannot be shipped with this project: on Windows, without
 --scetool, they are fetched once into scetool/ next to this script from
 aldostools' public GitHub repositories (scetool.exe and zlib1.dll from
-webMAN-MOD, the key files from Mamba), each checked against a fixed hash. Offline, from a copy of
+webMAN-MOD, the keys too, the rest from Mamba), each checked against a fixed hash. Offline, from a copy of
 the original: --in ps2_netemu.self --out ps2_netemu_ds5.self [--live <the emulator now on the
 PS3, to keep its other patches>] [--restore] (no upload).
 
@@ -22,9 +22,11 @@ patch. Their older versions (v1.0.0) are kept as well. Only a PS2 patch
 this script cannot check (such as PS3-Dualsense v3.1.8's own "Assign
 Slots") is dropped, with a note.
 
-Only the emulator of 4.84 Rebug REX (CEX), as checked below, is patched: on
-any other file the script stops and changes nothing."""
+Only the emulator of a Cobra firmware 4.84 to 4.93 CEX is patched (checked by
+its layout and every word the patch changes): on any other file the script
+stops and changes nothing."""
 import argparse
+import contextlib
 import ftplib
 import hashlib
 import io
@@ -38,25 +40,23 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import netemu_chain  # noqa: E402
 import netemu_patch  # noqa: E402
 
-ORIGINAL_ELF_SHA1 = '7eb1bd11d828645da8bb5e39f18bc73fca6558bc'   # 4.84 Rebug REX ps2_netemu, decrypted
 LIVE = '/dev_blind/ps2emu/ps2_netemu.self'
 BACKUP = '/dev_hdd0/plugins/ds45pad/ps2_netemu_ORIGINAL.self'
 LOG = '/dev_hdd0/tmp/ds5ne.log'          # the patched emulator writes into it (/tmp/ds5ne.log there)
 LOG_SIZE = 4096
-SIGN = ['--sce-type=SELF', '--compress-data=TRUE', '--skip-sections=TRUE', '--key-revision=0',
-        '--self-type=LV2', '--self-auth-id=1020000401000001', '--self-vendor-id=02000003',
-        '--self-app-version=0004007800000000', '--self-fw-version=0004007800000000',
-        '--self-cap-flags=00000000000000000000000000000000000000000000007B0000000100000000']
+# key, version and flags: those of the emulator that is patched (--template)
+SIGN = ['--sce-type=SELF', '--compress-data=TRUE', '--skip-sections=TRUE', '--self-type=LV2']
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RAW = 'https://raw.githubusercontent.com/aldostools/'
 WEBMAN = RAW + 'webMAN-MOD/d61ff32c946ff664fd7487d32489f6934ce98698/_Projects_/VshFpsCounter/vendor/scetool/'
 MAMBA = RAW + 'Mamba/edf0acb79344a33230f2bf7b83d0f9fd467b4aee/PS2_EMU/ps2emu_stage1_file/data/'
+KEYS = RAW + 'webMAN-MOD/45025987231248e4939a9f00ef851aa4aa0a5345/data/keys'  # up to 4.93
 TOOLS = [  # local path in scetool/, url, git blob SHA-1
     ('scetool.exe', WEBMAN + 'scetool.exe', '19a9848538b67224b5fd158d9e5df7a5b3530d32'),
     ('zlib1.dll', WEBMAN + 'zlib1.dll', '869b00d4a574faa6b7fe68967657bdacc1ed838a'),
-    ('data/keys', MAMBA + 'keys', '045c7262738fa2ca800451e9844ef7ca252a4527'),
+    ('data/keys', KEYS, '70d1926bc4d69c243604607e9c2145a973082c31'),
     ('data/ldr_curves', MAMBA + 'ldr_curves', '602292a4694f56dcc9f9d6f078327955d1b60abd'),
     ('data/vsh_curves', MAMBA + 'vsh_curves', '8eea7364576bc9671c2aec2542874b5ff70804fb'),
     ('data/curves', MAMBA + 'curves', '602292a4694f56dcc9f9d6f078327955d1b60abd'),
@@ -92,10 +92,6 @@ def fail(msg):
     sys.exit('ERROR: ' + msg)
 
 
-def sha1_bytes(data):
-    return hashlib.sha1(data).hexdigest()
-
-
 def sha1(path):
     return hashlib.sha1(open(path, 'rb').read()).hexdigest()
 
@@ -115,6 +111,25 @@ def decrypt(exe, self_path, elf_path):
     if not os.path.exists(elf_path):
         fail('scetool could not decrypt %s: are the keys in %s?' %
              (self_path, os.path.join(os.path.dirname(exe), 'data')))
+
+
+def original(elf):
+    """the decrypted emulator as netemu_chain.Elf (with the zero tail) if it is
+    an unpatched one of a firmware this patch fits, else None: every word the
+    patch changes is checked"""
+    try:
+        e = netemu_chain.Elf(open(elf, 'rb').read())
+        if netemu_chain.links(e):
+            return None
+        with tempfile.TemporaryDirectory() as t:
+            a = os.path.join(t, 'a.elf')
+            with open(a, 'wb') as f:
+                f.write(e.b)
+            with contextlib.redirect_stdout(io.StringIO()):
+                netemu_patch.main(a, os.path.join(t, 'b.elf'))
+    except (netemu_chain.ChainError, AssertionError):
+        return None
+    return e
 
 
 def keep_others(exe, patched, live_self, work):
@@ -138,8 +153,12 @@ def build(exe, src_self, out_self, work, live_self=None, ds=True):
     live_self, signed SELF, verified by decrypting it again"""
     elf = os.path.join(work, 'orig.elf')
     decrypt(exe, src_self, elf)
-    if sha1(elf) != ORIGINAL_ELF_SHA1:
-        fail('this is not the original 4.84 Rebug REX emulator (SHA-1 %s), nothing changed' % sha1(elf))
+    e = original(elf)
+    if not e:
+        fail('this is not an unpatched emulator of a Cobra firmware 4.84 to 4.93 CEX '
+             '(SHA-1 %s), nothing changed' % sha1(elf))
+    with open(elf, 'wb') as f:
+        f.write(e.b)
     patched = os.path.join(work, 'ds5.elf')
     if ds:
         netemu_patch.main(elf, patched)
@@ -149,7 +168,7 @@ def build(exe, src_self, out_self, work, live_self=None, ds=True):
         keep_others(exe, patched, live_self, work)
     if os.path.exists(out_self):
         os.remove(out_self)
-    scetool(exe, *SIGN, '--encrypt', patched, out_self)
+    scetool(exe, '--template', src_self, *SIGN, '--encrypt', patched, out_self)
     check = os.path.join(work, 'check.elf')
     decrypt(exe, out_self, check)
     if sha1(check) != sha1(patched):
@@ -233,27 +252,19 @@ def main():
             ps3.put(out, LIVE)
             print('DualSense patch taken out')
             return
-        if ps3.exists(BACKUP):                     # installed before: build from the original
-            ps3.get(BACKUP, src)
-        else:
-            build_check = os.path.join(work, 'c.elf')
-            decrypt(exe, live, build_check)
-            try:                                   # the original, maybe with the other patches
-                e = netemu_chain.Elf(open(build_check, 'rb').read())
-                for link in netemu_chain.links(e):
-                    netemu_chain.unlink(e, link)
-                plain = sha1_bytes(e.b) == ORIGINAL_ELF_SHA1
-            except netemu_chain.ChainError:
-                plain = False
-            if not plain:
-                fail('the emulator on the PS3 is not the original 4.84 Rebug REX one, nothing changed')
-            if sha1(build_check) != ORIGINAL_ELF_SHA1:
-                fail('the other PS2 emulator patches are installed, but this patch has no backup '
-                     'of the original emulator yet (%s): remove them first, then run this, then '
-                     'install them again, nothing changed' % BACKUP)
-            ps3.put(live, BACKUP)                  # backup first
+        live_elf = os.path.join(work, 'c.elf')
+        decrypt(exe, live, live_elf)
+        if original(live_elf):                     # first run, or a new firmware: back it up
+            ps3.put(live, BACKUP)
             print('original backed up to %s' % BACKUP)
             src = live
+        elif ps3.exists(BACKUP):                   # installed before: build from the original
+            ps3.get(BACKUP, src)
+        else:
+            fail('the emulator on the PS3 is not an unpatched one of a Cobra firmware 4.84 to 4.93 '
+                 'CEX, and there is no backup of the original yet (%s). If the other PS2 emulator '
+                 'patches are installed, remove them first, then run this, then install them again. '
+                 'Nothing changed' % BACKUP)
         out = os.path.join(work, 'ds5.self')
         build(exe, src, out, work, live)
         ps3.put(out, LIVE)

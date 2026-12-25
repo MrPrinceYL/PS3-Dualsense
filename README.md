@@ -2,7 +2,7 @@
 
 [![License: GPL v2](https://img.shields.io/badge/License-GPL_v2-blue.svg)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
 [![Platform](https://img.shields.io/badge/Platform-PS3_CFW_(Cobra)-orange.svg)]()
-[![Firmware](https://img.shields.io/badge/Kernel-4.84_CEX-informational.svg)]()
+[![Firmware](https://img.shields.io/badge/Kernel-4.84--4.93_CEX-informational.svg)]()
 [![Status](https://img.shields.io/badge/Status-Working_on_hardware-brightgreen.svg)]()
 [![Release](https://img.shields.io/github/v/release/MrPrinceYL/PS3-Dualsense)](https://github.com/MrPrinceYL/PS3-Dualsense/releases/latest)
 
@@ -20,10 +20,11 @@ Fork of [domyno6773/DualSense-PS3](https://github.com/domyno6773/DualSense-PS3)
 DualSense, patched at run time by two small kernel payloads.
 
 > [!CAUTION]
-> The native mode patches the LV2 kernel. It is written for and tested on
-> **one** setup: CECH-2004B, **4.84 Rebug REX (CEX kernel), Cobra 8.1**,
-> webMAN MOD. On any other kernel the payloads check their signatures and do
-> nothing. Use at your own risk and keep a recovery USB stick ready (below).
+> The native mode patches the LV2 kernel. Tested on **one** console:
+> CECH-2004B, **4.84 Rebug REX (CEX kernel), Cobra 8.1**, webMAN MOD. For
+> **4.93 CEX** every kernel address was checked against the firmware file on a
+> PC, but nobody has run it there yet. On a kernel with other addresses (such
+> as DEX) the payloads do nothing. Use at your own risk and keep a recovery USB stick ready (below).
 
 ---
 
@@ -74,7 +75,8 @@ games and the other way round.
 
 You need:
 
-- A PS3 with **4.84 Rebug REX** (CEX), **Cobra** and **webMAN MOD**
+- A PS3 with a **CEX** firmware from 4.84 to 4.93 (tested: 4.84 Rebug REX),
+  **Cobra** and **webMAN MOD**
   installed. webMAN MOD runs an FTP server, which is used to copy the files.
 - A Windows PC in the same network as the PS3 (cable or Wi-Fi).
 - The download: `ds45pad_v<version>.zip` from the
@@ -176,8 +178,8 @@ update it to its latest release and run its installer again.
 > scetool and the PS3 keys may not be redistributed, so they are not in the
 > download. The installer fetches them once from aldostools' public
 > repositories ([webMAN-MOD](https://github.com/aldostools/webMAN-MOD):
-> `scetool.exe`, `zlib1.dll`; [Mamba](https://github.com/aldostools/Mamba):
-> key files) and checks each file against a fixed hash. Sony's emulator itself
+> `scetool.exe`, `zlib1.dll`, keys; [Mamba](https://github.com/aldostools/Mamba):
+> other key files) and checks each file against a fixed hash. Sony's emulator itself
 > is never downloaded or shipped: the one on your PS3 is patched.
 
 ### Updating

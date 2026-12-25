@@ -1,5 +1,5 @@
-"""Patch the decrypted ps2_netemu.elf (4.84 Rebug/Cobra 8.1, the copy in
-/dev_flash/ps2emu/) so the DualSense works in PS2 games:
+"""Patch the decrypted ps2_netemu.elf (the copy of a Cobra firmware, 4.84 to
+4.93 CEX, in /dev_flash/ps2emu/, with the zero tail of netemu_chain.py) so the DualSense works in PS2 games:
 
   A  BT device table, short format (FUN_BA9F0): a DualSense gets its HID
      record (SDP HIDDescriptorList from src/kernel/ds5_bt_record.bin), as the
@@ -32,7 +32,7 @@ takes only 0x2D0000..0x2E0000 there (nex), which no link uses (PITFALLS,
 "Shared PS2 emulator chain").
 
 Patches A, B, E, tables and templates go into a zero gap of the text segment
-(Cobra's own netemu code ends at 0x47D0). Usage: python netemu_patch.py in.elf
+(Cobra's own netemu code ends before 0x4820). Usage: python netemu_patch.py in.elf
 out.elf (make_ps2_netemu.py does it all)"""
 import os
 import struct
@@ -41,12 +41,12 @@ import sys
 TEXT_OFF = 0x10000                    # file offset of VA 0 (segment 0)
 DATA_SEG = (0x821000, 0x761000)       # VA, file offset
 TOC = 0x751280
-# free in the 4.84 netemu: 0x4800..0x7E00, zero (text section 0x3800..0x7FF0,
-# its code ends at 0x47C7). Layout: pad type table | nex OPDs | BT record
+# free in the netemu: 0x4820..0x7E00, zero (text section 0x3800..0x7FF0, Cobra's
+# code in it ends at 0x47C7 in Rebug 4.84, at 0x4807 in Evilnat 4.93). Layout: pad type table | nex OPDs | BT record
 # template | pads path | patches A, B, E | DS4 BT record template. nex: in
 # the zero tail.
 CAVE, CAVE_END = 0x4C40, 0x4E00
-LOW, LOW_END = 0x4800, 0x7E00
+LOW, LOW_END = 0x4820, 0x7E00
 MEMCPY = 0x118A90
 VT_REPORT_SLOT = 0x939190 + 0x68      # holds its OPD (0x7360A0)
 REPORT_OPD = 0x7360A0
@@ -63,7 +63,7 @@ BOOTPARAM_SET = 0x11B1B4              # FUN_11AF94: BT table read, sth r27,0x225
 PADS_PATH = 0x4C20                    # path of the file the plugin writes (DS45_NETEMU_FILE)
 REC = 0x218
 NEX = _find('nex.bin')
-PADTYPE = 0x4800                      # copy of the pad type table, DualSense and DS4 added
+PADTYPE = 0x4820                      # copy of the pad type table, DualSense and DS4 added
 NEX_BASE, NEX_END = 0x2D0000, 0x2E0000  # src/kernel/nex.ld; zero tail, no link uses it
 # pad type table of the emulator's pad module (FUN_BC168 and others, only
 # through this TOC entry): {VID, PID, 8 flags} x n after a 0x16-byte header,

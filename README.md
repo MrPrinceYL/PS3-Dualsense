@@ -1,4 +1,4 @@
-# PS3 DualSense: a DualShock 3 experience for the PS5 controller
+# PS3 DualSense: a DualShock 3 experience for the PS5 DualSense and the PS4 DualShock 4 (experimental)
 
 [![License: GPL v2](https://img.shields.io/badge/License-GPL_v2-blue.svg)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
 [![Platform](https://img.shields.io/badge/Platform-PS3_CFW_(Cobra)-orange.svg)]()
